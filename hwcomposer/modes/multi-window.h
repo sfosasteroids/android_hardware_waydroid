@@ -29,8 +29,12 @@
 
 class multi_window_mode : public waydroid_mode {
     split_layer_names_helper layer_infos;
+    // Alien windows: the window key of the topmost app task in this frame
+    // (empty without one); Android's navigation bar and keyboard go into
+    // its window
+    std::string top_app_key;
 
-    static window *get_window(waydroid_hwc_composer_device_1 *pdev, layer_info &layer_info);
+    window *get_window(waydroid_hwc_composer_device_1 *pdev, layer_info &layer_info);
     static bool can_handle_layer(const hwc_layer_1& layer);
 
   public:

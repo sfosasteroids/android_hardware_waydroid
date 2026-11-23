@@ -44,6 +44,14 @@ window *multi_window_mode::get_window(waydroid_hwc_composer_device_1 *pdev, laye
             return windows.add(pdev, layer_info.tid, layer_info.aid, layer_info.tid, color_transparent);
         }
     } else if (layer_info.type == LayerSplitType::RawName) {
+        if (alien_shell_enabled(pdev->display)) {
+            // Alien windows: Android's keyboard and navigation bar (Back only,
+            // phone mode) are part of the app on screen, as in Android
+            if (layer_info.aid != "InputMethod" && layer_info.aid.rfind("NavigationBar", 0) != 0)
+                return nullptr;
+            auto it = windows.find(top_app_key);
+            return it != windows.end() ? it->second.get() : nullptr;
+        }
         if (layer_info.aid == "InputMethod") {
             auto it = windows.find("InputMethod");
             if (it != windows.end()) {
@@ -76,20 +84,23 @@ int multi_window_mode::setup_set(waydroid_hwc_composer_device_1* pdev, hwc_displ
 int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pdev,
                                              hwc_display_contents_1_t* contents) {
     // Alien windows (alien-shell.h) keep Android in its phone mode, where
-    // only the top task is drawn. A task that another app's task covers
-    // has no layers, but it is still a running app: its window stays in the
-    // compositor (and its app switcher) with the last frame, until it is
-    // shown again (keyboard focus brings the task to the front) or closed.
-    // A task that leaves without another app's task taking its place has
-    // ended, or gone to Android's home screen: its window goes.
-    bool app_task_shown = false;
+    // only the top task is drawn. A task without layers is still an app in
+    // the compositor (and its app switcher), with its last frame: covered
+    // by another app's task, or moved back by Android (Back at its root
+    // activity). Keyboard focus brings it to the front again; closing it in
+    // the compositor removes the task (handle_window_close). When Android's
+    // home screen comes up with no app on it, the app's window is
+    // minimized: the user is back on the compositor's home screen.
+    top_app_key.clear();
+    bool home_shown = false;
     for (size_t i = 0; i < contents->numHwLayers; ++i) {
         const auto &layer_info = layer_infos[i];
-        if (can_handle_layer(contents->hwLayers[i]) && layer_info.type == LayerSplitType::TID
-            && !is_blacklisted(pdev, layer_info.aid, layer_info.component)) {
-            app_task_shown = true;
-            break;
-        }
+        if (!can_handle_layer(contents->hwLayers[i]) || layer_info.type != LayerSplitType::TID)
+            continue;
+        if (is_blacklisted(pdev, layer_info.aid, layer_info.component))
+            home_shown = true;
+        else
+            top_app_key = layer_info.key(); // the layers are bottom to top
     }
 
     pdev->display->windows.erase_if([&](const auto& it){
@@ -104,7 +115,9 @@ int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pde
                 return false;
             }
         }
-        if (window->alien_surface && (window->alien_backgrounded || app_task_shown)) {
+        if (window->alien_surface) {
+            if (!window->alien_backgrounded && top_app_key.empty() && home_shown)
+                alien_shell_minimize(window);
             window->alien_backgrounded = true;
             return false;
         }

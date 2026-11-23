@@ -201,8 +201,8 @@ struct window {
     // requested for it (display pixels)
     int32_t alien_width, alien_height;
     int32_t alien_task_width, alien_task_height;
-    // The task is behind another app's task in Android (phone mode: only
-    // the top task is drawn); the window stays, with its last frame
+    // The task has no layers (phone mode: only the top task is drawn); the
+    // window stays, with its last frame (multi-window.cpp)
     bool alien_backgrounded;
 
     /* Used for the background color */
