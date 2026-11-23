@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 
 #include <cutils/properties.h>
@@ -37,6 +38,20 @@
 #include <wayland-client.h>
 
 #include "alien-manager-client-protocol.h"
+
+// The Android task of a window; "0" and "none" are not tasks
+static bool
+window_task_id(const struct window *window, uint32_t *taskID)
+{
+    const char *id = window->taskID.c_str();
+    char *end = nullptr;
+    errno = 0;
+    unsigned long value = std::strtoul(id, &end, 10);
+    if (errno || end == id || *end || value == 0 || value > UINT32_MAX)
+        return false;
+    *taskID = static_cast<uint32_t>(value);
+    return true;
+}
 
 static void
 alien_manager_handle_ping(void *, struct alien_manager *manager, uint32_t serial)
@@ -77,6 +92,14 @@ alien_surface_handle_configure(void *data, struct alien_surface *surface,
     }
     window->alien_hidden = hidden;
     window->alien_cover = cover;
+
+    // Shown by the compositor (app switcher, launcher) while Android draws
+    // another task: bring this one to the front. Not during window::create,
+    // which holds windowsMutex: a new window's task is not backgrounded.
+    uint32_t taskID;
+    if (!hidden && !cover && window->alien_backgrounded && window->display->task
+        && window_task_id(window, &taskID))
+        window->display->task->setFocusedTask(taskID);
 
     struct display *display = window->display;
     if (!display->width || !display->height) {
@@ -196,12 +219,8 @@ alien_shell_resize_task(struct window *window)
     int32_t width = window->alien_width ? window->alien_width : display->width;
     int32_t height = window->alien_height ? window->alien_height : display->height;
 
-    // A task's window; "0" and "none" are not tasks
-    const char *id = window->taskID.c_str();
-    char *end = nullptr;
-    errno = 0;
-    unsigned long taskID = std::strtoul(id, &end, 10);
-    if (errno || end == id || *end || taskID == 0)
+    uint32_t taskID;
+    if (!window_task_id(window, &taskID))
         return;
 
     int32_t w = static_cast<int32_t>(std::floor(width * display->scale));
@@ -212,7 +231,7 @@ alien_shell_resize_task(struct window *window)
     window->alien_task_height = h;
 
     // oneway: no call into Android waits here (windowsMutex may be held)
-    display->task_1_1->resizeTask(static_cast<uint32_t>(taskID), 0, 0, w, h);
+    display->task_1_1->resizeTask(taskID, 0, 0, w, h);
 }
 
 void
