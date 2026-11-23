@@ -632,8 +632,13 @@ window::create(struct display *display, bool use_subsurfaces, std::string appID,
 
     // TODO: Fix background when viewport is not supported
     // No subsurface background for us!
+    // Alien windows: lipstick takes a window's size from its surface's
+    // buffer and leaves a window with the 1x1 background buffer (scaled by
+    // wp_viewport) out of the app switcher: the content goes into the
+    // window's own surface.
     if (!display->subcompositor ||
         !display->viewporter ||
+        window->alien_surface ||
         property_get_bool("persist.waydroid.no_background_subsurface", false)) {
         window->dedicated_background_surface = false;
         window->layers.emplace_back(window->surface, window->viewport);

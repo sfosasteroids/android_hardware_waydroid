@@ -75,15 +75,38 @@ int multi_window_mode::setup_set(waydroid_hwc_composer_device_1* pdev, hwc_displ
 
 int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pdev,
                                              hwc_display_contents_1_t* contents) {
+    // Alien windows (alien-shell.h) keep Android in its phone mode, where
+    // only the top task is drawn. A task that another app's task covers
+    // has no layers, but it is still a running app: its window stays in the
+    // compositor (and its app switcher) with the last frame, until it is
+    // shown again (keyboard focus brings the task to the front) or closed.
+    // A task that leaves without another app's task taking its place has
+    // ended, or gone to Android's home screen: its window goes.
+    bool app_task_shown = false;
+    for (size_t i = 0; i < contents->numHwLayers; ++i) {
+        const auto &layer_info = layer_infos[i];
+        if (can_handle_layer(contents->hwLayers[i]) && layer_info.type == LayerSplitType::TID
+            && !is_blacklisted(pdev, layer_info.aid, layer_info.component)) {
+            app_task_shown = true;
+            break;
+        }
+    }
+
     pdev->display->windows.erase_if([&](const auto& it){
         const auto& key = it.first;
+        struct window *window = it.second.get();
         for (size_t i = 0; i < contents->numHwLayers; ++i) {
             const auto &layer_info = layer_infos[i];
             const auto &layer = contents->hwLayers[i];
             if (can_handle_layer(layer)
                 && layer_info.type != LayerSplitType::Empty && layer_info.key() == key) {
+                window->alien_backgrounded = false;
                 return false;
             }
+        }
+        if (window->alien_surface && (window->alien_backgrounded || app_task_shown)) {
+            window->alien_backgrounded = true;
+            return false;
         }
         return true;
     });

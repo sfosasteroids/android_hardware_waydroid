@@ -766,6 +766,12 @@ static int hwc_open(const struct hw_module_t* module, const char* name,
 
     pdev->gralloc_handler = gralloc_handler(pdev->display);
     pdev->multi_windows = property_get_bool("persist.waydroid.multi_windows", false);
+    // Alien windows (alien-shell.h): a window per task, with Android in its
+    // phone mode. persist.waydroid.multi_windows would also switch Android
+    // to its PC mode (freeform tasks with window captions, every app
+    // running), which a phone's compositor does not want.
+    if (alien_shell_enabled(pdev->display))
+        pdev->multi_windows = true;
     if (pdev->multi_windows && !pdev->display->subcompositor) {
         ALOGW("multi window mode requested but wl_subcompositor is not supported. Disabling it.");
         pdev->multi_windows = false;
