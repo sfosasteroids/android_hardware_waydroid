@@ -18,7 +18,7 @@
 
 #include <binder/IBinder.h>
 #include <binder/IServiceManager.h>
-#include <vendor/waydroid/task/1.0/IWaydroidTask.h>
+#include <vendor/waydroid/task/1.1/IWaydroidTask.h>
 #include <hidl/MQDescriptor.h>
 #include <hidl/Status.h>
 
@@ -43,13 +43,17 @@ using ::android::IBinder;
 using ::android::app::IActivityTaskManager;
 using ::lineageos::waydroid::IPlatform;
 
-struct WaydroidTask : public IWaydroidTask {
+struct WaydroidTask : public ::vendor::waydroid::task::V1_1::IWaydroidTask {
     // Methods from ::vendor::waydroid::task::V1_0::IWaydroidTask follow.
     Return<void> setFocusedTask(uint32_t taskID) override;
     Return<void> removeTask(uint32_t taskID) override;
     Return<void> removeAllVisibleRecentTasks() override;
     Return<void> getAppName(const hidl_string& packageName, getAppName_cb _hidl_cb) override;
+    // Methods from ::vendor::waydroid::task::V1_1::IWaydroidTask follow.
+    Return<void> resizeTask(uint32_t taskID, int32_t left, int32_t top,
+                            int32_t right, int32_t bottom) override;
   private:
+    sp<IActivityTaskManager> activityTaskManager();
     sp<IActivityTaskManager> mActivityTaskManager;
     sp<IPlatform> mPlatform;
 };

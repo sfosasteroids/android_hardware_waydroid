@@ -608,6 +608,11 @@ window::create(struct display *display, bool use_subsurfaces, std::string appID,
             window->set_maximize(false);
     }
 
+    // The app's task takes the size of its compositor window (alien-shell.h);
+    // the configure during calibration could not resize it yet
+    if (window->alien_surface)
+        alien_shell_resize_task(window.get());
+
     if (window->xdg_surface)
         xdg_surface_set_window_geometry(window->xdg_surface, 0, 0, display->width, display->height);
 
@@ -2158,6 +2163,8 @@ create_display(const char *gralloc)
     }
 
     display->task = IWaydroidTask::getService();
+    if (display->task)
+        display->task_1_1 = ::vendor::waydroid::task::V1_1::IWaydroidTask::castFrom(display->task);
     return display;
 }
 

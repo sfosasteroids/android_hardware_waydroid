@@ -50,6 +50,7 @@
 #include <hardware/hwcomposer.h>
 #include <cutils/properties.h>
 #include <vendor/waydroid/task/1.0/IWaydroidTask.h>
+#include <vendor/waydroid/task/1.1/IWaydroidTask.h>
 #include <wayland-util.h>
 #include <wayland-client.h>
 
@@ -196,6 +197,10 @@ struct window {
     std::string alien_package;
     std::atomic<bool> alien_hidden;
     std::atomic<bool> alien_cover;
+    // The window's size from the compositor, and the task size last
+    // requested for it (display pixels)
+    int32_t alien_width, alien_height;
+    int32_t alien_task_width, alien_task_height;
 
     /* Used for the background color */
     bool dedicated_background_surface;
@@ -393,6 +398,8 @@ struct display {
 
     bool isMaximized;
     sp<IWaydroidTask> task;
+    // 1.1: resizeTask (alien windows); null with an older task HAL
+    sp<::vendor::waydroid::task::V1_1::IWaydroidTask> task_1_1;
 
     /* lipstick's alien_manager (alien-shell.h); clients by Android package,
      * changed only with windowsMutex held */

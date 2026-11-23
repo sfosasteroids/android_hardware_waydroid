@@ -25,7 +25,8 @@
 using android::hardware::configureRpcThreadpool;
 using android::hardware::joinRpcThreadpool;
 
-using vendor::waydroid::task::V1_0::IWaydroidTask;
+// 1.1 registers the 1.0 interface too
+using vendor::waydroid::task::V1_1::IWaydroidTask;
 using vendor::waydroid::task::V1_0::implementation::WaydroidTask;
 
 using android::OK;

@@ -78,5 +78,9 @@ bool alien_shell_create_surface(struct window *window, const std::string &packag
 // its last window. Call with display->windowsMutex held.
 void alien_shell_destroy_surface(struct window *window);
 
+// Sizes the window's Android task to the window's size from the compositor
+// (freeform tasks, multi-window mode). Not before the display is calibrated.
+void alien_shell_resize_task(struct window *window);
+
 void alien_shell_set_title(struct window *window, const char *title);
 void alien_shell_minimize(struct window *window);

@@ -28,6 +28,9 @@
 #include "wayland-hwc.h"
 
 #include <algorithm>
+#include <cerrno>
+#include <cmath>
+#include <cstdlib>
 
 #include <cutils/properties.h>
 #include <log/log.h>
@@ -75,7 +78,20 @@ alien_surface_handle_configure(void *data, struct alien_surface *surface,
     window->alien_hidden = hidden;
     window->alien_cover = cover;
 
-    handle_window_size(window, static_cast<int32_t>(width), static_cast<int32_t>(height));
+    struct display *display = window->display;
+    if (!display->width || !display->height) {
+        // Calibration (the first window): the compositor's size for it is
+        // the display's size
+        handle_window_size(window, static_cast<int32_t>(width), static_cast<int32_t>(height));
+    } else if (width > 1 && height > 1) {
+        // An alien window is one app's: its size is the app's task's, never
+        // Android's display's. Lipstick also repeats the window's current
+        // buffer size with every change of visibility (app switcher, home),
+        // which must not shrink the display.
+        window->alien_width = static_cast<int32_t>(width);
+        window->alien_height = static_cast<int32_t>(height);
+        alien_shell_resize_task(window);
+    }
 
     alien_surface_ack_configure(surface, serial);
     window->configured = true;
@@ -167,6 +183,36 @@ alien_shell_destroy_surface(struct window *window)
         alien_client_destroy(it->second.client);
         display->alien_clients.erase(it);
     }
+}
+
+void
+alien_shell_resize_task(struct window *window)
+{
+    struct display *display = window->display;
+    if (!display->task_1_1 || !display->width || !display->height)
+        return;
+
+    // Calibrated by this window's own configure: the display's size
+    int32_t width = window->alien_width ? window->alien_width : display->width;
+    int32_t height = window->alien_height ? window->alien_height : display->height;
+
+    // A task's window; "0" and "none" are not tasks
+    const char *id = window->taskID.c_str();
+    char *end = nullptr;
+    errno = 0;
+    unsigned long taskID = std::strtoul(id, &end, 10);
+    if (errno || end == id || *end || taskID == 0)
+        return;
+
+    int32_t w = static_cast<int32_t>(std::floor(width * display->scale));
+    int32_t h = static_cast<int32_t>(std::floor(height * display->scale));
+    if (w == window->alien_task_width && h == window->alien_task_height)
+        return;
+    window->alien_task_width = w;
+    window->alien_task_height = h;
+
+    // oneway: no call into Android waits here (windowsMutex may be held)
+    display->task_1_1->resizeTask(static_cast<uint32_t>(taskID), 0, 0, w, h);
 }
 
 void

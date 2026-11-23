@@ -61,6 +61,28 @@ Return<void> WaydroidTask::removeAllVisibleRecentTasks() {
     return Void();
 }
 
+// ActivityTaskManager.RESIZE_MODE_SYSTEM
+static constexpr int32_t RESIZE_MODE_SYSTEM = 0;
+
+sp<IActivityTaskManager> WaydroidTask::activityTaskManager() {
+    if (mActivityTaskManager == nullptr) {
+        sp<IBinder> binderTask = android::defaultServiceManager()->getService(android::String16("activity_task"));
+        if (binderTask != nullptr)
+            mActivityTaskManager = android::interface_cast<IActivityTaskManager>(binderTask);
+    }
+    return mActivityTaskManager;
+}
+
+// Methods from ::vendor::waydroid::task::V1_1::IWaydroidTask follow.
+Return<void> WaydroidTask::resizeTask(uint32_t taskID, int32_t left, int32_t top,
+                                      int32_t right, int32_t bottom) {
+    bool ret;
+    sp<IActivityTaskManager> atm = activityTaskManager();
+    if (atm != nullptr)
+        atm->resizeTask(taskID, left, top, right, bottom, RESIZE_MODE_SYSTEM, &ret);
+    return Void();
+}
+
 Return<void> WaydroidTask::getAppName(const hidl_string& packageName, getAppName_cb _hidl_cb) {
     android::String16 AppName;
     if (mPlatform == nullptr) {
