@@ -53,6 +53,8 @@
 #include <wayland-util.h>
 #include <wayland-client.h>
 
+#include "alien-shell.h"
+
 #define EGL_EGLEXT_PROTOTYPES
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -188,6 +190,12 @@ struct window {
     struct wl_shell_surface *shell_surface;
     struct xdg_surface *xdg_surface;
     struct xdg_toplevel *xdg_toplevel;
+
+    /* lipstick's alien_manager (alien-shell.h) */
+    struct alien_surface *alien_surface;
+    std::string alien_package;
+    std::atomic<bool> alien_hidden;
+    std::atomic<bool> alien_cover;
 
     /* Used for the background color */
     bool dedicated_background_surface;
@@ -386,9 +394,24 @@ struct display {
     bool isMaximized;
     sp<IWaydroidTask> task;
 
+    /* lipstick's alien_manager (alien-shell.h); clients by Android package,
+     * changed only with windowsMutex held */
+    struct alien_manager *alien_manager;
+    std::map<std::string, alien_client_ref> alien_clients;
+
     const hwc_procs_t *procs;
     bool needHotplug;
 };
+
+/* A shell's configure event: applies the size the compositor gives the
+ * window. Returns whether the display has a size yet. */
+bool
+handle_window_size(struct window *window, int32_t width, int32_t height);
+
+/* A shell's close event: ends the window's Android task and drops the
+ * window. Takes windowsMutex itself; call without it. */
+void
+handle_window_close(struct window *window);
 
 void
 handle_relative_motion(void *data, struct zwp_relative_pointer_v1*,

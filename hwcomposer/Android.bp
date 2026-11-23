@@ -45,6 +45,7 @@ cc_library_shared {
         "libxkbcommon",
     ],
     srcs: [
+        "alien-shell.cpp",
         "extension.cpp",
         "gralloc_handler.cpp",
         "hwcomposer.cpp",
@@ -72,8 +73,32 @@ cc_library_shared {
         "-Wall",
         "-Werror",
     ],
-    generated_sources: ["wayland_android_client_protocol_sources"],
-    generated_headers: ["wayland_android_client_protocol_headers"],
+    generated_sources: [
+        "wayland_android_client_protocol_sources",
+        "alien_manager_client_protocol_sources",
+    ],
+    generated_headers: [
+        "wayland_android_client_protocol_headers",
+        "alien_manager_client_protocol_headers",
+    ],
+}
+
+// lipstick's alien_manager protocol (Sailfish OS): one compositor window per
+// Android app. alien-manager.xml is lipstick's protocol/alien-manager.xml,
+// unchanged, under the permissive licence in its <copyright> element.
+genrule {
+    name: "alien_manager_client_protocol_sources",
+    srcs: ["alien-manager.xml"],
+    tools: ["wayland_scanner"],
+    cmd: "$(location wayland_scanner) code < $(in) > $(out)",
+    out: ["alien-manager-client-protocol.c"],
+}
+genrule {
+    name: "alien_manager_client_protocol_headers",
+    srcs: ["alien-manager.xml"],
+    tools: ["wayland_scanner"],
+    cmd: "$(location wayland_scanner) client-header < $(in) > $(out)",
+    out: ["alien-manager-client-protocol.h"],
 }
 
 // Generate wayland-android protocol source file

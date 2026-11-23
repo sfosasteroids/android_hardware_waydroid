@@ -198,41 +198,47 @@ do_hotplug(struct display *display) {
     }
 }
 
-static void
-xdg_toplevel_handle_configure(void *data, struct xdg_toplevel *,
-                              int32_t width, int32_t height,
-                              struct wl_array *)
+bool
+handle_window_size(struct window *window, int32_t width, int32_t height)
 {
-    struct window *window = (struct window *)data;
     struct display *display = window->display;
 
     if (width <= 1 || height <= 1) {
 		/* Compositor is deferring to us */
         /* or invalid during calibration */
-		return;
+		return false;
 	}
 
     display->req_width = width;
     display->req_height = height;
 
-    if (display->height && display->width) {
-        int old_width = display->width;
-        int old_height = display->height;
-        choose_width_height(display, width, height);
-        if (display->wm_base)
-            xdg_surface_set_window_geometry(window->xdg_surface, 0, 0, display->width, display->height);
-        if (display->width != old_width || display->height != old_height)
-            do_hotplug(display);
-    }
+    if (!display->height || !display->width)
+        return false;
+
+    int old_width = display->width;
+    int old_height = display->height;
+    choose_width_height(display, width, height);
+    if (window->xdg_surface)
+        xdg_surface_set_window_geometry(window->xdg_surface, 0, 0, display->width, display->height);
+    if (display->width != old_width || display->height != old_height)
+        do_hotplug(display);
+    return true;
+}
+
+static void
+xdg_toplevel_handle_configure(void *data, struct xdg_toplevel *,
+                              int32_t width, int32_t height,
+                              struct wl_array *)
+{
+    handle_window_size(static_cast<struct window *>(data), width, height);
 }
 
 static void
 send_key_event(display *data, uint32_t key, wl_keyboard_key_state state);
 
-static void
-xdg_toplevel_handle_close(void *data, struct xdg_toplevel *)
+void
+handle_window_close(struct window *window)
 {
-    struct window *window = (struct window *)data;
     struct display *display = window->display;
 
     // simulate user input to restart idle timeout (TODO: find a better way)
@@ -259,6 +265,12 @@ xdg_toplevel_handle_close(void *data, struct xdg_toplevel *)
     }
     display->ignored_apps.insert(key);
     display->windows.erase(key);
+}
+
+static void
+xdg_toplevel_handle_close(void *data, struct xdg_toplevel *)
+{
+    handle_window_close(static_cast<struct window *>(data));
 }
 
 static const struct xdg_toplevel_listener xdg_toplevel_listener = {
@@ -387,7 +399,10 @@ void window::reset_per_set_state() {
 }
 
 void window::set_maximize(bool enabled) {
-    if (xdg_toplevel) {
+    if (alien_surface) {
+        // The compositor always gives alien surfaces the whole screen
+        return;
+    } else if (xdg_toplevel) {
         if (enabled) {
             xdg_toplevel_set_maximized(xdg_toplevel);
         } else {
@@ -404,7 +419,9 @@ void window::set_maximize(bool enabled) {
 }
 
 void window::set_title(const char* title) {
-    if (xdg_toplevel) {
+    if (alien_surface) {
+        alien_shell_set_title(this, title);
+    } else if (xdg_toplevel) {
         xdg_toplevel_set_title(xdg_toplevel, title);
     } else {
         assert(shell_surface);
@@ -427,7 +444,9 @@ void window::set_app_id(std::string appID) {
 }
 
 void window::minimize() {
-    if (xdg_toplevel) {
+    if (alien_surface) {
+        alien_shell_minimize(this);
+    } else if (xdg_toplevel) {
         xdg_toplevel_set_minimized(xdg_toplevel);
         wl_surface_commit(surface); // unclear if this is required
         wl_display_flush(display->display);
@@ -435,6 +454,7 @@ void window::minimize() {
 }
 
 window::~window() {
+    alien_shell_destroy_surface(this);
     if (xdg_toplevel)
         xdg_toplevel_destroy(xdg_toplevel);
     if (xdg_surface)
@@ -508,7 +528,9 @@ window::create(struct display *display, bool use_subsurfaces, std::string appID,
     // Is this the first window created?
     bool calibrating = !display->height || !display->width;
 
-    if (display->wm_base) {
+    if (alien_shell_enabled(display) && alien_shell_create_surface(window.get(), appID)) {
+        // One compositor window per Android app (alien-shell.h)
+    } else if (display->wm_base) {
         window->xdg_surface =
                 xdg_wm_base_get_xdg_surface(display->wm_base, window->surface);
         assert(window->xdg_surface);
@@ -586,7 +608,7 @@ window::create(struct display *display, bool use_subsurfaces, std::string appID,
             window->set_maximize(false);
     }
 
-    if (display->wm_base)
+    if (window->xdg_surface)
         xdg_surface_set_window_geometry(window->xdg_surface, 0, 0, display->width, display->height);
 
     struct wl_region *region = wl_compositor_create_region(display->compositor);
@@ -1909,6 +1931,8 @@ registry_handle_global(void *data, struct wl_registry *registry,
     } else if(strcmp(interface, "wl_shell") == 0) {
         d->shell = (struct wl_shell *)wl_registry_bind(
                 registry, id, &wl_shell_interface, 1);
+    } else if (strcmp(interface, "alien_manager") == 0) {
+        alien_shell_bind(d, registry, id, version);
     } else if (strcmp(interface, "wl_seat") == 0) {
         d->seat = (struct wl_seat*)wl_registry_bind(registry, id,
                 &wl_seat_interface, std::min(version, (uint32_t)WL_POINTER_AXIS_SOURCE_SINCE_VERSION));
@@ -2145,6 +2169,8 @@ destroy_display(struct display *display)
 
     if (display->wm_base)
         xdg_wm_base_destroy(display->wm_base);
+
+    alien_shell_unbind(display);
 
     if (display->shell)
         wl_shell_destroy(display->shell);

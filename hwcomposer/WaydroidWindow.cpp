@@ -39,7 +39,7 @@ static const struct zwp_relative_pointer_v1_listener relative_pointer_listener =
 Return<bool> WaydroidWindow::minimize(const hidl_string& packageName) {
     char property[PROPERTY_VALUE_MAX];
 
-    if (!mDisplay->wm_base)
+    if (!mDisplay->wm_base && !alien_shell_enabled(mDisplay))
         return false;
 
     property_get("waydroid.active_apps", property, "Waydroid");

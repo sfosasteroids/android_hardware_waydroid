@@ -1,0 +1,184 @@
+/*
+ * Copyright © 2026 The Waydroid for Sailfish OS contributors.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice (including the
+ * next paragraph) shall be included in all copies or substantial
+ * portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT.  IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+ * BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ * ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+#include "alien-shell.h"
+
+#include "wayland-hwc.h"
+
+#include <algorithm>
+
+#include <cutils/properties.h>
+#include <log/log.h>
+#include <wayland-client.h>
+
+#include "alien-manager-client-protocol.h"
+
+static void
+alien_manager_handle_ping(void *, struct alien_manager *manager, uint32_t serial)
+{
+    alien_manager_pong(manager, serial);
+}
+
+static const struct alien_manager_listener alien_manager_listener = {
+    alien_manager_handle_ping,
+};
+
+static void
+alien_client_handle_oom_score(void *data, struct alien_client *, int32_t score)
+{
+    auto ref = static_cast<struct alien_client_ref *>(data);
+    ref->oom_score = score;
+}
+
+static const struct alien_client_listener alien_client_listener = {
+    alien_client_handle_oom_score,
+};
+
+static void
+alien_surface_handle_configure(void *data, struct alien_surface *surface,
+                               uint32_t width, uint32_t height,
+                               struct wl_array *states, uint32_t serial)
+{
+    auto window = static_cast<struct window *>(data);
+
+    bool hidden = false;
+    bool cover = false;
+    const auto *state = static_cast<const uint32_t *>(states->data);
+    for (size_t i = 0; i < states->size / sizeof(uint32_t); i++) {
+        if (state[i] == ALIEN_SURFACE_STATE_HIDDEN)
+            hidden = true;
+        else if (state[i] == ALIEN_SURFACE_STATE_COVER)
+            cover = true;
+    }
+    window->alien_hidden = hidden;
+    window->alien_cover = cover;
+
+    handle_window_size(window, static_cast<int32_t>(width), static_cast<int32_t>(height));
+
+    alien_surface_ack_configure(surface, serial);
+    window->configured = true;
+}
+
+static void
+alien_surface_handle_close(void *data, struct alien_surface *)
+{
+    handle_window_close(static_cast<struct window *>(data));
+}
+
+static const struct alien_surface_listener alien_surface_listener = {
+    alien_surface_handle_configure,
+    alien_surface_handle_close,
+};
+
+void
+alien_shell_bind(struct display *display, struct wl_registry *registry,
+                 uint32_t id, uint32_t version)
+{
+    if (!property_get_bool("persist.waydroid.alien_windows", true)) {
+        ALOGI("alien_manager offered, but persist.waydroid.alien_windows is false");
+        return;
+    }
+    display->alien_manager = static_cast<struct alien_manager *>(
+            wl_registry_bind(registry, id, &alien_manager_interface, std::min(version, 2U)));
+    alien_manager_add_listener(display->alien_manager, &alien_manager_listener, display);
+    ALOGI("Using the compositor's alien_manager for app windows");
+}
+
+void
+alien_shell_unbind(struct display *display)
+{
+    // Clients go with their last window (alien_shell_destroy_surface)
+    if (display->alien_manager) {
+        alien_manager_destroy(display->alien_manager);
+        display->alien_manager = nullptr;
+    }
+}
+
+bool
+alien_shell_enabled(const struct display *display)
+{
+    return display->alien_manager != nullptr;
+}
+
+bool
+alien_shell_create_surface(struct window *window, const std::string &package)
+{
+    struct display *display = window->display;
+
+    // std::map keeps the element's address, which the client's listener uses
+    auto &ref = display->alien_clients[package];
+    if (!ref.client) {
+        ref.client = alien_manager_create_alien_client(display->alien_manager, package.c_str());
+        if (!ref.client) {
+            display->alien_clients.erase(package);
+            return false;
+        }
+        alien_client_add_listener(ref.client, &alien_client_listener, &ref);
+    }
+
+    window->alien_surface = alien_client_get_alien_surface(ref.client, window->surface);
+    if (!window->alien_surface) {
+        if (ref.windows == 0) {
+            alien_client_destroy(ref.client);
+            display->alien_clients.erase(package);
+        }
+        return false;
+    }
+    ref.windows++;
+    window->alien_package = package;
+    alien_surface_add_listener(window->alien_surface, &alien_surface_listener, window);
+    return true;
+}
+
+void
+alien_shell_destroy_surface(struct window *window)
+{
+    if (!window->alien_surface)
+        return;
+
+    alien_surface_destroy(window->alien_surface);
+    window->alien_surface = nullptr;
+
+    struct display *display = window->display;
+    auto it = display->alien_clients.find(window->alien_package);
+    if (it != display->alien_clients.end() && --it->second.windows == 0) {
+        alien_client_destroy(it->second.client);
+        display->alien_clients.erase(it);
+    }
+}
+
+void
+alien_shell_set_title(struct window *window, const char *title)
+{
+    alien_surface_set_title(window->alien_surface, title);
+}
+
+void
+alien_shell_minimize(struct window *window)
+{
+    alien_surface_set_minimized(window->alien_surface);
+    wl_surface_commit(window->surface);
+    wl_display_flush(window->display->display);
+}
