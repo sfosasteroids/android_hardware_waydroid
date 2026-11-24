@@ -86,11 +86,13 @@ int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pde
     // Alien windows (alien-shell.h) keep Android in its phone mode, where
     // only the top task is drawn. A task without layers is still an app in
     // the compositor (and its app switcher), with its last frame: covered
-    // by another app's task, or moved back by Android (Back at its root
-    // activity). Keyboard focus brings it to the front again; closing it in
-    // the compositor removes the task (handle_window_close). When Android's
-    // home screen comes up with no app on it, the app's window is
-    // minimized: the user is back on the compositor's home screen.
+    // by another app's task. Keyboard focus brings it to the front again;
+    // closing it in the compositor removes the task (handle_window_close).
+    // When Android's home screen comes up with no app on it, the app on top
+    // was left with Back at its root (apps are launched on top of Android's
+    // home, WayDroidService): its window closes, as a Sailfish app's does
+    // when it quits, and the user is back on the compositor's home screen.
+    // Android keeps the task, so launching the app again resumes it.
     top_app_key.clear();
     bool home_shown = false;
     for (size_t i = 0; i < contents->numHwLayers; ++i) {
@@ -117,7 +119,7 @@ int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pde
         }
         if (window->alien_surface) {
             if (!window->alien_backgrounded && top_app_key.empty() && home_shown)
-                alien_shell_minimize(window);
+                return true;
             window->alien_backgrounded = true;
             return false;
         }
