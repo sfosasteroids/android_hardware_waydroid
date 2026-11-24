@@ -119,7 +119,7 @@ alien_surface_handle_configure(void *data, struct alien_surface *surface,
     // a cover is not closed when Android's home comes up, multi-window.cpp).
     // Shortly after, unless a window is shown in the meantime: switching to
     // another Android app brings that one to the front instead.
-    ALOGD("configure %s: hidden %d cover %d (was shown %d)", window->alien_package.c_str(),
+    ALOGV("configure %s: hidden %d cover %d (was shown %d)", window->alien_package.c_str(),
           hidden, cover, was_shown);
     if (was_shown && (hidden || cover)) {
         display->alien_home_at = monotonic_ns() + ALIEN_HOME_DELAY_NS;
