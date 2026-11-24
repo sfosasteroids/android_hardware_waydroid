@@ -204,6 +204,9 @@ struct window {
     // The task has no layers (phone mode: only the top task is drawn); the
     // window stays, with its last frame (multi-window.cpp)
     bool alien_backgrounded;
+    // Its last frame is SurfaceFlinger's client target (multi-window.cpp),
+    // one of a few buffers SurfaceFlinger draws into again
+    bool alien_composed = false;
     // Serial of the compositor's last configure: request_state() must name
     // it to be raised (lipstick's focus stealing prevention)
     uint32_t alien_serial;

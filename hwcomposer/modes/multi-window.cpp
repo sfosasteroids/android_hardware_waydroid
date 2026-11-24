@@ -227,6 +227,7 @@ int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pde
             top_app_key = layer_info.key(); // the layers are bottom to top
     }
 
+    std::vector<struct window *> snapshots;
     pdev->display->windows.erase_if([&](const auto& it){
         const auto& key = it.first;
         struct window *window = it.second.get();
@@ -242,11 +243,24 @@ int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pde
             if (!window->alien_backgrounded && !window->alien_hidden && !window->alien_cover
                 && top_app_key.empty() && home_shown)
                 return true;
+            // Its cover keeps its last frame: a copy of its own, when that
+            // is a client target SurfaceFlinger will draw other apps into
+            if (!window->alien_backgrounded && window->alien_composed)
+                snapshots.push_back(window);
             window->alien_backgrounded = true;
             return false;
         }
         return true;
     });
+
+    for (auto *window : snapshots) {
+        window->alien_composed = false;
+        pdev->display->egl_work_queue.push_back(std::bind(snapshot_inactive_app_window, pdev->display, window));
+    }
+    if (!pdev->display->egl_work_queue.empty()) {
+        sem_post(&pdev->display->egl_go);
+        sem_wait(&pdev->display->egl_done);
+    }
 
     pdev->display->ignored_apps.clear();
 
@@ -260,8 +274,11 @@ int multi_window_mode::handle_layer(waydroid_hwc_composer_device_1* pdev, hwc_la
         auto it = windows.find(composed_key);
         window *window = it != windows.end() ? it->second.get()
             : windows.add(pdev, composed_key, composed_package, composed_key, color_transparent);
-        if (window && hwc_layer->handle)
-            return apply_hwc_layer_to_window(pdev, hwc_layer, i, window);
+        if (window && hwc_layer->handle) {
+            int res = apply_hwc_layer_to_window(pdev, hwc_layer, i, window);
+            window->alien_composed = true;
+            return res;
+        }
     }
     if (!can_handle_layer(*hwc_layer)) {
         if (!(hwc_layer->flags & HWC_SKIP_LAYER) && hwc_layer->compositionType != HWC_FRAMEBUFFER_TARGET
@@ -279,6 +296,7 @@ int multi_window_mode::handle_layer(waydroid_hwc_composer_device_1* pdev, hwc_la
     window *window = get_window(pdev, layer_infos[i]);
 
     if (window) {
+        window->alien_composed = false;
         return apply_hwc_layer_to_window(pdev, hwc_layer, i, window);
     } else {
         if (hwc_layer->acquireFenceFd != -1) {
