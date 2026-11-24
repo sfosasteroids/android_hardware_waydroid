@@ -79,6 +79,7 @@ struct alsa_audio_device {
     struct alsa_stream_in *active_input;
     struct alsa_stream_out *active_output;
     bool mic_mute;
+    audio_mode_t mode;
 };
 
 /* Configuration for a stream */
@@ -122,6 +123,8 @@ struct alsa_stream_in {
     struct alsa_audio_device *dev;
     int read_threshold;
     unsigned int read;
+    const char *kind; /* pulse_open() */
+    bool voice;
 };
 
 struct alsa_stream_out {
@@ -135,6 +138,8 @@ struct alsa_stream_out {
     struct alsa_audio_device *dev;
     int write_threshold;
     unsigned int written;
+    const char *kind; /* pulse_open() */
+    bool voip;
 };
 
 static size_t out_get_buffer_size(const struct audio_stream *stream);
@@ -151,6 +156,60 @@ static void select_devices(struct alsa_audio_device *adev)
     headset_mic_on = adev->in_devices & AUDIO_DEVICE_IN_WIRED_HEADSET;
 
     ALOGV("hp=%c speaker=%c headset-mic=%c", headphones_on ? 'y' : 'n', speaker_on ? 'y' : 'n', headset_mic_on ? 'y' : 'n');
+}
+
+/*
+ * Opens the stream on the host's PulseAudio with what it is for, in the
+ * property x-waydroid.stream: "voice" (a call's audio, the VoIP output) or
+ * "primary" for output, "record-voice" (a call's microphone) or "record" for
+ * input. The host's audio policy (waydroid-keyboard-bridge's xpolicy
+ * drop-in) routes calls by it, as Sailfish OS does App Support's: earpiece,
+ * headset or Bluetooth, and with the call's volume.
+ *
+ * The pulse ALSA plugin makes a PulseAudio context for each stream, and
+ * libpulse adds PULSE_PROP's properties to it; the streams take the
+ * context's properties.
+ */
+static pthread_mutex_t pulse_open_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int pulse_open(snd_pcm_t **pcm, snd_pcm_stream_t direction, const char *kind)
+{
+    pthread_mutex_lock(&pulse_open_lock);
+    const char *old = getenv("PULSE_PROP");
+    char *saved = old ? strdup(old) : NULL;
+    char props[256];
+    snprintf(props, sizeof(props), "%s%sx-waydroid.stream=%s",
+             saved ? saved : "", saved ? " " : "", kind);
+    setenv("PULSE_PROP", props, 1);
+    int ret = snd_pcm_open(pcm, "pulse", direction, 0);
+    if (saved)
+        setenv("PULSE_PROP", saved, 1);
+    else
+        unsetenv("PULSE_PROP");
+    free(saved);
+    pthread_mutex_unlock(&pulse_open_lock);
+    return ret;
+}
+
+/*
+ * During a call (Android's MODE_IN_COMMUNICATION: VoIP apps; MODE_IN_CALL)
+ * all of Android's audio is the call's, as on a phone: the streams are
+ * reopened as "voice" and "record-voice" when the mode changes, and back
+ * after the call. A VoIP output (AUDIO_OUTPUT_FLAG_VOIP_RX) is always one.
+ */
+static bool in_call(const struct alsa_audio_device *adev)
+{
+    return adev->mode == AUDIO_MODE_IN_COMMUNICATION || adev->mode == AUDIO_MODE_IN_CALL;
+}
+
+static const char *output_kind(const struct alsa_audio_device *adev, const struct alsa_stream_out *out)
+{
+    return (out->voip || in_call(adev)) ? "voice" : "primary";
+}
+
+static const char *input_kind(const struct alsa_audio_device *adev, const struct alsa_stream_in *in)
+{
+    return (in->voice || in_call(adev)) ? "record-voice" : "record";
 }
 
 /* must be called with hw device and output stream mutexes locked */
@@ -170,7 +229,7 @@ static int start_output_stream(struct alsa_stream_out *out)
     unsigned int pcm_retry_count = PCM_OPEN_RETRIES;
  
     while (1) {
-        ret = snd_pcm_open(&out->pcm, "pulse", SND_PCM_STREAM_PLAYBACK, 0);
+        ret = pulse_open(&out->pcm, SND_PCM_STREAM_PLAYBACK, out->kind);
         if (ret < 0) {
             if (out->pcm != NULL) {
                 snd_pcm_close(out->pcm);
@@ -488,6 +547,11 @@ static ssize_t out_write(struct audio_stream_out *stream, const void* buffer,
      */
     pthread_mutex_lock(&adev->lock);
     pthread_mutex_lock(&out->lock);
+    // A call started or ended (adev_set_mode): reopen the stream for it
+    const char *kind = output_kind(adev, out);
+    if (!out->standby && kind != out->kind)
+        do_output_standby(out);
+    out->kind = kind;
     if (out->standby) {
         ret = start_output_stream(out);
         if (ret != 0) {
@@ -559,7 +623,7 @@ static int start_input_stream(struct alsa_stream_in *in)
     int ret;
 
     while (1) {
-        ret = snd_pcm_open(&in->pcm, "pulse", SND_PCM_STREAM_CAPTURE, 0);
+        ret = pulse_open(&in->pcm, SND_PCM_STREAM_CAPTURE, in->kind);
         if (ret < 0) {
             if (in->pcm != NULL) {
                 snd_pcm_close(in->pcm);
@@ -748,6 +812,10 @@ static ssize_t in_read(struct audio_stream_in *stream, void* buffer,
      */
     pthread_mutex_lock(&in->lock);
     pthread_mutex_lock(&adev->lock);
+    const char *kind = input_kind(adev, in);
+    if (!in->standby && kind != in->kind)
+        do_input_standby(in);
+    in->kind = kind;
     if (in->standby) {
         ret = start_input_stream(in);
         if (ret != 0) {
@@ -822,6 +890,10 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out = (struct alsa_stream_out *)calloc(1, sizeof(struct alsa_stream_out));
     if (!out)
         return -ENOMEM;
+
+    // A VoIP output, should Android's audio policy have one
+    out->voip = flags & AUDIO_OUTPUT_FLAG_VOIP_RX;
+    out->kind = output_kind(ladev, out);
 
     out->stream.common.get_sample_rate = out_get_sample_rate;
     out->stream.common.set_sample_rate = out_set_sample_rate;
@@ -938,6 +1010,11 @@ static int adev_get_master_mute(struct audio_hw_device *dev, bool *muted)
 static int adev_set_mode(struct audio_hw_device *dev, audio_mode_t mode)
 {
     ALOGV("adev_set_mode: %d", mode);
+    struct alsa_audio_device *adev = (struct alsa_audio_device *)dev;
+    // The streams follow it at their next write or read (output_kind())
+    pthread_mutex_lock(&adev->lock);
+    adev->mode = mode;
+    pthread_mutex_unlock(&adev->lock);
     return 0;
 }
 
@@ -978,7 +1055,7 @@ static int adev_open_input_stream(struct audio_hw_device *dev,
         struct audio_stream_in **stream_in,
         audio_input_flags_t flags __unused,
         const char *address __unused,
-        audio_source_t source __unused)
+        audio_source_t source)
 {
 
     ALOGV("adev_open_input_stream...");
@@ -990,6 +1067,9 @@ static int adev_open_input_stream(struct audio_hw_device *dev,
     in = (struct alsa_stream_in *)calloc(1, sizeof(struct alsa_stream_in));
     if (!in)
         return -ENOMEM;
+
+    in->voice = source == AUDIO_SOURCE_VOICE_COMMUNICATION;
+    in->kind = input_kind(ladev, in);
 
     in->stream.common.get_sample_rate = in_get_sample_rate;
     in->stream.common.set_sample_rate = in_set_sample_rate;
