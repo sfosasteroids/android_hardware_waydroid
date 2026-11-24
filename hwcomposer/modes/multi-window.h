@@ -33,11 +33,21 @@ class multi_window_mode : public waydroid_mode {
     // (empty without one); Android's navigation bar and keyboard go into
     // its window
     std::string top_app_key;
+    // Alien windows: the layers SurfaceFlinger composes into its client
+    // target for the window of the app on top (composed_key) because the
+    // compositor cannot show one of them (needs_composition); that target
+    // is then the window's only content
+    std::vector<bool> composed;
+    std::string composed_key;
+    std::string composed_package;
 
     window *get_window(waydroid_hwc_composer_device_1 *pdev, layer_info &layer_info);
     static bool can_handle_layer(const hwc_layer_1& layer);
+    bool is_drawn(const hwc_layer_1 *layers, size_t i) const;
+    void choose_composed_layers(waydroid_hwc_composer_device_1 *pdev, hwc_display_contents_1_t *contents);
 
   public:
+    int setup_prepare(waydroid_hwc_composer_device_1 *pdev, hwc_display_contents_1_t *contents) override;
     int prepare(hwc_layer_1 *, size_t) override;
 
     int setup_set(waydroid_hwc_composer_device_1 *pdev, hwc_display_contents_1_t *contents) final;

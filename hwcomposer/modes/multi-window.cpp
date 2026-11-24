@@ -83,12 +83,115 @@ bool multi_window_mode::can_handle_layer(const hwc_layer_1& layer) {
     return layer.compositionType == HWC_OVERLAY && !(layer.flags & HWC_SKIP_LAYER);
 }
 
-int multi_window_mode::prepare(hwc_layer_1* hwc_layer, size_t) {
+// Whether the compositor can show a buffer of this format itself. Sailfish
+// OS's QtWayland binds every EGL client buffer as GL_TEXTURE_2D and samples
+// it with sampler2D, also the ones libhybris reports as
+// EGL_TEXTURE_EXTERNAL_WL: a YUV buffer (video, camera) then shows its raw
+// Y, Cb and Cr as red, green and blue (a pink and teal picture). Lipstick's
+// covers also draw only a window's own surface, not its subsurfaces.
+static bool shown_by_compositor(uint32_t format) {
+    switch (format) {
+    case 0: // not reported: an RGB layer without a buffer change
+    case HAL_PIXEL_FORMAT_RGBA_8888:
+    case HAL_PIXEL_FORMAT_RGBX_8888:
+    case HAL_PIXEL_FORMAT_RGB_888:
+    case HAL_PIXEL_FORMAT_RGB_565:
+    case HAL_PIXEL_FORMAT_BGRA_8888:
+    case HAL_PIXEL_FORMAT_RGBA_FP16:
+    case HAL_PIXEL_FORMAT_RGBA_1010102:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Alien windows: the app on top is one compositor window, and the layers
+// that go into it are its task's layers plus, outside the task's layer
+// tree, its own (video and other SurfaceViews, "package/...") and
+// Android's keyboard and navigation bar (get_window). When one of them is
+// a buffer the compositor cannot show, SurfaceFlinger composes all of them
+// into its client target (RGBA, in the layer's colour space), which then
+// is the window's surface: the right colours, video below the app's
+// window as Android stacks it, and the video in the app's cover. Only
+// while such a layer is on screen; otherwise each layer is passed on as is.
+void multi_window_mode::choose_composed_layers(waydroid_hwc_composer_device_1 *pdev, hwc_display_contents_1_t *contents) {
+    composed.assign(contents->numHwLayers, false);
+    composed_key.clear();
+    if (!alien_shell_enabled(pdev->display))
+        return;
+
+    split_layer_names_helper infos;
+    infos.setup(pdev, contents->hwLayers, contents->numHwLayers);
+    auto candidate = [&](size_t i) {
+        const auto &layer = contents->hwLayers[i];
+        return layer.compositionType == HWC_FRAMEBUFFER && !(layer.flags & HWC_SKIP_LAYER)
+            && !(layer.flags & HWC_IS_CURSOR_LAYER) && layer.handle;
+    };
+
+    std::string top_tid, top_package;
+    for (size_t i = 0; i < contents->numHwLayers; ++i) {
+        const auto &info = infos[i];
+        if (candidate(i) && info.type == LayerSplitType::TID
+            && !is_blacklisted(pdev, info.aid, info.component)) {
+            top_tid = info.tid;
+            top_package = info.aid;
+        }
+    }
+    if (top_tid.empty())
+        return;
+
+    bool needed = false;
+    std::vector<bool> in_top(contents->numHwLayers, false);
+    for (size_t i = 0; i < contents->numHwLayers; ++i) {
+        if (!candidate(i))
+            continue;
+        const auto &info = infos[i];
+        bool top = false;
+        if (info.type == LayerSplitType::TID) {
+            top = info.tid == top_tid;
+        } else if (info.type == LayerSplitType::RawName) {
+            const auto slash = info.aid.find('/');
+            if (slash != std::string::npos && slash > 0)
+                top = info.aid.compare(0, slash, top_package) == 0;
+            else
+                top = info.aid == "InputMethod" || info.aid.rfind("NavigationBar", 0) == 0;
+        }
+        if (!top)
+            continue;
+        in_top[i] = true;
+        if (!shown_by_compositor(pdev->display->layer_handles_ext[i].format))
+            needed = true;
+    }
+    if (!needed)
+        return;
+
+    composed = std::move(in_top);
+    composed_key = top_tid;
+    composed_package = top_package;
+}
+
+int multi_window_mode::setup_prepare(waydroid_hwc_composer_device_1 *pdev, hwc_display_contents_1_t *contents) {
+    choose_composed_layers(pdev, contents);
+    return 0;
+}
+
+int multi_window_mode::prepare(hwc_layer_1* hwc_layer, size_t i) {
+    if (i < composed.size() && composed[i]) {
+        hwc_layer->compositionType = HWC_FRAMEBUFFER;
+        return 0;
+    }
     if (hwc_layer->compositionType == HWC_FRAMEBUFFER) {
         hwc_layer->compositionType = HWC_OVERLAY;
     }
     // TODO: Handle HWC_SIDEBAND
     return 0;
+}
+
+// A layer that is shown: passed on, or composed by SurfaceFlinger into the
+// client target of its window
+bool multi_window_mode::is_drawn(const hwc_layer_1 *layers, size_t i) const {
+    return can_handle_layer(layers[i])
+        || (i < composed.size() && composed[i] && layers[i].compositionType == HWC_FRAMEBUFFER);
 }
 
 int multi_window_mode::setup_set(waydroid_hwc_composer_device_1* pdev, hwc_display_contents_1_t* contents) {
@@ -115,7 +218,7 @@ int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pde
     bool home_shown = false;
     for (size_t i = 0; i < contents->numHwLayers; ++i) {
         const auto &layer_info = layer_infos[i];
-        if (!can_handle_layer(contents->hwLayers[i]) || layer_info.type != LayerSplitType::TID)
+        if (!is_drawn(contents->hwLayers, i) || layer_info.type != LayerSplitType::TID)
             continue;
         if (is_blacklisted(pdev, layer_info.aid, layer_info.component))
             home_shown = true;
@@ -128,8 +231,7 @@ int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pde
         struct window *window = it.second.get();
         for (size_t i = 0; i < contents->numHwLayers; ++i) {
             const auto &layer_info = layer_infos[i];
-            const auto &layer = contents->hwLayers[i];
-            if (can_handle_layer(layer)
+            if (is_drawn(contents->hwLayers, i)
                 && layer_info.type != LayerSplitType::Empty && layer_info.key() == key) {
                 window->alien_backgrounded = false;
                 return false;
@@ -151,8 +253,18 @@ int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pde
 }
 
 int multi_window_mode::handle_layer(waydroid_hwc_composer_device_1* pdev, hwc_layer_1* hwc_layer, size_t i) {
+    if (hwc_layer->compositionType == HWC_FRAMEBUFFER_TARGET && !composed_key.empty()) {
+        // The app's window composed by SurfaceFlinger (choose_composed_layers)
+        auto &windows = pdev->display->windows;
+        auto it = windows.find(composed_key);
+        window *window = it != windows.end() ? it->second.get()
+            : windows.add(pdev, composed_key, composed_package, composed_key, color_transparent);
+        if (window && hwc_layer->handle)
+            return apply_hwc_layer_to_window(pdev, hwc_layer, i, window);
+    }
     if (!can_handle_layer(*hwc_layer)) {
-        if (!(hwc_layer->flags & HWC_SKIP_LAYER) && hwc_layer->compositionType != HWC_FRAMEBUFFER_TARGET) {
+        if (!(hwc_layer->flags & HWC_SKIP_LAYER) && hwc_layer->compositionType != HWC_FRAMEBUFFER_TARGET
+            && !(i < composed.size() && composed[i])) {
             // TODO: Support HWC_BACKGROUND
             ALOGW("Encountered unsupported compositionType: %" PRId32, hwc_layer->compositionType);
         }
@@ -178,6 +290,18 @@ int multi_window_mode::handle_layer(waydroid_hwc_composer_device_1* pdev, hwc_la
 int multi_window_mode::post_processing(waydroid_hwc_composer_device_1 *pdev, hwc_display_contents_1_t *contents) {
     if (contents->flags & HWC_GEOMETRY_CHANGED) {
         neutralize_remaining_subsurfaces(pdev);
+    }
+    // A window that now has fewer layers than in its last frame, also
+    // without a geometry change: when SurfaceFlinger starts composing it
+    // (choose_composed_layers), its other layers' subsurfaces are emptied
+    for (const auto& [key, window] : pdev->display->windows) {
+        if (window->lastLayer == 0)
+            continue;
+        for (int l = window->lastLayer; l < window->attached_layers && l < (int)window->layers.size(); ++l) {
+            wl_surface_attach(window->layers[l].surface, nullptr, 0, 0);
+            wl_surface_commit(window->layers[l].surface);
+        }
+        window->attached_layers = window->lastLayer;
     }
     return 0;
 }

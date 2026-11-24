@@ -230,6 +230,9 @@ struct window {
     struct wl_region* input_region;
     int lastLayer;
     struct buffer *last_layer_buffer;
+    // Layers with a buffer attached after the last hwc_set: the ones past
+    // lastLayer are emptied (multi-window.cpp)
+    int attached_layers = 0;
 
     ~window();
 
