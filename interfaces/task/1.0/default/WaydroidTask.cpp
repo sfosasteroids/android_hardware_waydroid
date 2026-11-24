@@ -83,6 +83,14 @@ Return<void> WaydroidTask::resizeTask(uint32_t taskID, int32_t left, int32_t top
     return Void();
 }
 
+Return<void> WaydroidTask::moveTaskToFront(uint32_t taskID) {
+    int32_t ret;
+    sp<IActivityTaskManager> atm = activityTaskManager();
+    if (atm != nullptr)
+        atm->startActivityFromRecents(taskID, &ret);
+    return Void();
+}
+
 Return<void> WaydroidTask::getAppName(const hidl_string& packageName, getAppName_cb _hidl_cb) {
     android::String16 AppName;
     if (mPlatform == nullptr) {

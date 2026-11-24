@@ -94,12 +94,12 @@ alien_surface_handle_configure(void *data, struct alien_surface *surface,
     window->alien_cover = cover;
 
     // Shown by the compositor (app switcher, launcher) while Android draws
-    // another task: bring this one to the front. Not during window::create,
-    // which holds windowsMutex: a new window's task is not backgrounded.
+    // another task, or none: bring this one to the front. setFocusedTask()
+    // would not bring back a task that Android moved behind its home screen.
     uint32_t taskID;
-    if (!hidden && !cover && window->alien_backgrounded && window->display->task
+    if (!hidden && !cover && window->alien_backgrounded && window->display->task_1_1
         && window_task_id(window, &taskID))
-        window->display->task->setFocusedTask(taskID);
+        window->display->task_1_1->moveTaskToFront(taskID); // oneway
 
     struct display *display = window->display;
     if (!display->width || !display->height) {

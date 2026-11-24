@@ -27,4 +27,12 @@ interface IWaydroidTask extends @1.0::IWaydroidTask {
      */
     oneway resizeTask(uint32_t taskID, int32_t left, int32_t top,
                       int32_t right, int32_t bottom);
+
+    /**
+     * Brings a task to the front, as Android's recent apps screen does:
+     * also a task that Android moved back (Back at its root activity), and
+     * one whose process has ended, which is started again. For a
+     * compositor showing the task's window again (app switcher).
+     */
+    oneway moveTaskToFront(uint32_t taskID);
 };

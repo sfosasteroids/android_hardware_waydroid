@@ -52,6 +52,7 @@ struct WaydroidTask : public ::vendor::waydroid::task::V1_1::IWaydroidTask {
     // Methods from ::vendor::waydroid::task::V1_1::IWaydroidTask follow.
     Return<void> resizeTask(uint32_t taskID, int32_t left, int32_t top,
                             int32_t right, int32_t bottom) override;
+    Return<void> moveTaskToFront(uint32_t taskID) override;
   private:
     sp<IActivityTaskManager> activityTaskManager();
     sp<IActivityTaskManager> mActivityTaskManager;

@@ -17,6 +17,7 @@ public:
   ::android::binder::Status setFocusedTask(int32_t taskId) override;
   ::android::binder::Status removeTask(int32_t taskId, bool* _aidl_return) override;
   ::android::binder::Status removeAllVisibleRecentTasks() override;
+  ::android::binder::Status startActivityFromRecents(int32_t taskId, int32_t* _aidl_return) override;
   ::android::binder::Status resizeTask(int32_t taskId, int32_t left, int32_t top, int32_t right, int32_t bottom, int32_t resizeMode, bool* _aidl_return) override;
 };  // class BpActivityTaskManager
 
