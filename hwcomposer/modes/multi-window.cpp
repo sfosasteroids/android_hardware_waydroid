@@ -45,8 +45,23 @@ window *multi_window_mode::get_window(waydroid_hwc_composer_device_1 *pdev, laye
         }
     } else if (layer_info.type == LayerSplitType::RawName) {
         if (alien_shell_enabled(pdev->display)) {
-            // Alien windows: Android's keyboard and navigation bar (Back only,
-            // phone mode) are part of the app on screen, as in Android
+            // Alien windows: an app's own layers outside its task's layer
+            // tree, named "package/activity(BLAST)" (video, SurfaceView) go
+            // into the app's window, the one on screen first
+            const auto slash = layer_info.aid.find('/');
+            if (slash != std::string::npos && slash > 0) {
+                const std::string package = layer_info.aid.substr(0, slash);
+                auto top = windows.find(top_app_key);
+                if (top != windows.end() && top->second->alien_package == package)
+                    return top->second.get();
+                for (auto &it : windows) {
+                    if (it.second->alien_surface && it.second->alien_package == package)
+                        return it.second.get();
+                }
+                return nullptr;
+            }
+            // Android's keyboard and navigation bar (Back only, phone mode)
+            // are part of the app on screen, as in Android
             if (layer_info.aid != "InputMethod" && layer_info.aid.rfind("NavigationBar", 0) != 0)
                 return nullptr;
             auto it = windows.find(top_app_key);
