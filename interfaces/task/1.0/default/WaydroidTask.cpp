@@ -14,7 +14,11 @@
  * limitations under the License.
  */
 
+#define LOG_TAG "WaydroidTask"
+
 #include "WaydroidTask.h"
+
+#include <log/log.h>
 
 #include <android/api-level.h>
 #include <utils/String16.h>
@@ -107,10 +111,14 @@ static constexpr int32_t ACTIVITY_TYPE_HOME = 2;
 Return<void> WaydroidTask::showHome() {
     std::vector<int32_t> homeTasks;
     sp<IActivityTaskManager> atm = activityTaskManager();
-    if (atm == nullptr
-            || !atm->getRootTaskInfo(WINDOWING_MODE_UNDEFINED, ACTIVITY_TYPE_HOME, &homeTasks).isOk()
-            || homeTasks.empty())
+    if (atm == nullptr)
         return Void();
+    android::binder::Status status =
+            atm->getRootTaskInfo(WINDOWING_MODE_UNDEFINED, ACTIVITY_TYPE_HOME, &homeTasks);
+    if (!status.isOk() || homeTasks.empty()) {
+        ALOGW("No home task to show: %s", status.toString8().c_str());
+        return Void();
+    }
     // The home root task's top task: the launcher's
     atm->setFocusedTask(homeTasks.back());
     return Void();
