@@ -246,6 +246,14 @@ alien_show_home_when_due(struct display *display)
     if (!at || monotonic_ns() < at || !display->task_1_1)
         return;
     display->alien_home_at = 0;
+    // The compositor hides the app's window also when the host's display
+    // goes off (SailfishKeyboard's HostDisplay sets this, and Android goes
+    // to sleep): the app stays on top, as on a phone, and is resumed as it
+    // was when the display comes on again
+    if (!property_get_bool("waydroid.host_display_on", true)) {
+        ALOGI("The display went off: the app on screen stays on top");
+        return;
+    }
     {
         std::scoped_lock lock(display->windowsMutex);
         for (auto &it : display->windows) {
