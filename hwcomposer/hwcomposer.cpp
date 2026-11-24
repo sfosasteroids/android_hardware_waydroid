@@ -794,12 +794,24 @@ static int hwc_open(const struct hw_module_t* module, const char* name,
         pdev->display->cursor_handler.reset(new subsurface_cursor_handler());
     }
 
-    auto first_window = window::create(pdev->display, pdev->should_compose, "Waydroid", "0", {0, 0, 0, 255});
-    if (!property_get_bool("waydroid.background_start", true)) {
-        pdev->display->windows.add("Waydroid", std::move(first_window));
-        property_set("waydroid.active_apps", "Waydroid");
+    // Alien windows are full screen: the display's size is the output's. A
+    // window made only to measure it would be shown by the compositor for a
+    // moment and take the focus (the starting screen of the app being
+    // opened goes to the background).
+    struct display *d = pdev->display;
+    if (alien_shell_enabled(d) && property_get_bool("waydroid.background_start", true)
+            && d->full_width > 0 && d->full_height > 0) {
+        d->req_width = d->full_width / d->scale;
+        d->req_height = d->full_height / d->scale;
+        finished_calibrating(d);
     } else {
-        first_window.reset();
+        auto first_window = window::create(pdev->display, pdev->should_compose, "Waydroid", "0", {0, 0, 0, 255});
+        if (!property_get_bool("waydroid.background_start", true)) {
+            pdev->display->windows.add("Waydroid", std::move(first_window));
+            property_set("waydroid.active_apps", "Waydroid");
+        } else {
+            first_window.reset();
+        }
     }
 
     pdev->vsync_callback_enabled = true;

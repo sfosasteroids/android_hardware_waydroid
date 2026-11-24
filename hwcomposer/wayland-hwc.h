@@ -428,6 +428,11 @@ struct display {
 bool
 handle_window_size(struct window *window, int32_t width, int32_t height);
 
+/* The display's size is known (req_width, req_height, scale): sets it
+ * and Android's density from it */
+void
+finished_calibrating(struct display *d);
+
 /* A shell's close event: ends the window's Android task and drops the
  * window. Takes windowsMutex itself; call without it. */
 void
