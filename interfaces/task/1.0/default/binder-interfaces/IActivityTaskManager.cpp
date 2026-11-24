@@ -35,6 +35,10 @@ IMPLEMENT_META_INTERFACE(ActivityTaskManager, "android.app.IActivityTaskManager"
   return ::android::binder::Status::fromStatusT(::android::UNKNOWN_TRANSACTION);
 }
 
+::android::binder::Status IActivityTaskManagerDefault::getRootTaskInfo(int32_t, int32_t, ::std::vector<int32_t>*) {
+  return ::android::binder::Status::fromStatusT(::android::UNKNOWN_TRANSACTION);
+}
+
 }  // namespace app
 
 }  // namespace android
@@ -260,6 +264,60 @@ BpActivityTaskManager::BpActivityTaskManager(const ::android::sp<::android::IBin
   if (((_aidl_ret_status) != (::android::OK))) {
     goto _aidl_error;
   }
+  _aidl_error:
+  _aidl_status.setFromStatusT(_aidl_ret_status);
+  return _aidl_status;
+}
+
+::android::binder::Status BpActivityTaskManager::getRootTaskInfo(int32_t windowingMode, int32_t activityType, ::std::vector<int32_t>* childTaskIds) {
+  ::android::Parcel _aidl_data;
+  ::android::Parcel _aidl_reply;
+  ::android::status_t _aidl_ret_status = ::android::OK;
+  ::android::binder::Status _aidl_status;
+  int32_t nonNull = 0;
+  int32_t rect;
+  childTaskIds->clear();
+  _aidl_ret_status = _aidl_data.writeInterfaceToken(getInterfaceDescriptor());
+  if (((_aidl_ret_status) != (::android::OK))) {
+    goto _aidl_error;
+  }
+  _aidl_ret_status = _aidl_data.writeInt32(windowingMode);
+  if (((_aidl_ret_status) != (::android::OK))) {
+    goto _aidl_error;
+  }
+  _aidl_ret_status = _aidl_data.writeInt32(activityType);
+  if (((_aidl_ret_status) != (::android::OK))) {
+    goto _aidl_error;
+  }
+  _aidl_ret_status = remote()->transact(::android::IBinder::FIRST_CALL_TRANSACTION + 54 /* getRootTaskInfo */, _aidl_data, &_aidl_reply);
+  if (((_aidl_ret_status) != (::android::OK))) {
+    goto _aidl_error;
+  }
+  _aidl_ret_status = _aidl_status.readFromParcel(_aidl_reply);
+  if (((_aidl_ret_status) != (::android::OK))) {
+    goto _aidl_error;
+  }
+  if (!_aidl_status.isOk()) {
+    return _aidl_status;
+  }
+  // RootTaskInfo (null without such a root task): non-null marker, then
+  // its writeToParcel: bounds (typed Rect: marker and 4 ints), childTaskIds
+  // (int array), the rest not needed
+  _aidl_ret_status = _aidl_reply.readInt32(&nonNull);
+  if (((_aidl_ret_status) != (::android::OK)) || !nonNull) {
+    goto _aidl_error;
+  }
+  _aidl_ret_status = _aidl_reply.readInt32(&nonNull);
+  if (((_aidl_ret_status) != (::android::OK))) {
+    goto _aidl_error;
+  }
+  for (int i = 0; nonNull && i < 4; i++) {
+    _aidl_ret_status = _aidl_reply.readInt32(&rect);
+    if (((_aidl_ret_status) != (::android::OK))) {
+      goto _aidl_error;
+    }
+  }
+  _aidl_ret_status = _aidl_reply.readInt32Vector(childTaskIds);
   _aidl_error:
   _aidl_status.setFromStatusT(_aidl_ret_status);
   return _aidl_status;

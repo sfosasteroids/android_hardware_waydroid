@@ -20,6 +20,7 @@ public:
   ::android::binder::Status getTaskBounds(int32_t taskId, int32_t* left, int32_t* top, int32_t* right, int32_t* bottom) override;
   ::android::binder::Status startActivityFromRecents(int32_t taskId, int32_t* _aidl_return) override;
   ::android::binder::Status resizeTask(int32_t taskId, int32_t left, int32_t top, int32_t right, int32_t bottom, int32_t resizeMode, bool* _aidl_return) override;
+  ::android::binder::Status getRootTaskInfo(int32_t windowingMode, int32_t activityType, ::std::vector<int32_t>* childTaskIds) override;
 };  // class BpActivityTaskManager
 
 }  // namespace app

@@ -44,4 +44,13 @@ interface IWaydroidTask extends @1.0::IWaydroidTask {
      * does not draw.
      */
     taskExists(uint32_t taskID) generates (bool exists);
+
+    /**
+     * Brings Android's home to the front, behind which every app task is
+     * stopped, as on a phone whose user left the app. Not the Home button:
+     * apps are not told the user left (no picture in picture). For a
+     * compositor that minimized the app's window; moveTaskToFront brings it
+     * back.
+     */
+    oneway showHome();
 };

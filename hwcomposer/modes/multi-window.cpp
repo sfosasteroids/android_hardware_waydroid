@@ -88,11 +88,14 @@ int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pde
     // the compositor (and its app switcher), with its last frame: covered
     // by another app's task. Keyboard focus brings it to the front again;
     // closing it in the compositor removes the task (handle_window_close).
-    // When Android's home screen comes up with no app on it, the app on top
-    // was left with Back at its root (apps are launched on top of Android's
-    // home, WayDroidService): its window closes, as a Sailfish app's does
-    // when it quits, and the user is back on the compositor's home screen.
-    // Android keeps the task, so launching the app again resumes it.
+    // When Android's home screen comes up with no app on it while the app
+    // on top is on the compositor's screen, it was left with Back at its
+    // root (apps are launched on top of Android's home, WayDroidService):
+    // its window closes, as a Sailfish app's does when it quits, and the
+    // user is back on the compositor's home screen. Android keeps the task,
+    // so launching the app again resumes it. A window the compositor hides
+    // or shows as a cover stays: Android's home came because the app was
+    // minimized (alien-shell.cpp).
     top_app_key.clear();
     bool home_shown = false;
     for (size_t i = 0; i < contents->numHwLayers; ++i) {
@@ -118,7 +121,8 @@ int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pde
             }
         }
         if (window->alien_surface) {
-            if (!window->alien_backgrounded && top_app_key.empty() && home_shown)
+            if (!window->alien_backgrounded && !window->alien_hidden && !window->alien_cover
+                && top_app_key.empty() && home_shown)
                 return true;
             window->alien_backgrounded = true;
             return false;

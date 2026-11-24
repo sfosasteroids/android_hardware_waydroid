@@ -415,6 +415,9 @@ struct display {
     pthread_t alien_raise_thread;
     std::atomic<bool> alien_raise_running;
     std::map<std::string, alien_client_ref> alien_clients;
+    // When to show Android's home (CLOCK_MONOTONIC ns, 0: not to): the
+    // compositor minimized the app on screen (alien-shell.cpp)
+    std::atomic<int64_t> alien_home_at;
 
     const hwc_procs_t *procs;
     bool needHotplug;

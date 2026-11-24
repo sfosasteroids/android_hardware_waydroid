@@ -44,6 +44,17 @@
 
 #include "alien-manager-client-protocol.h"
 
+// Between an app leaving the screen and Android showing its home
+static constexpr int64_t ALIEN_HOME_DELAY_NS = 400 * 1000 * 1000;
+
+static int64_t
+monotonic_ns()
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return static_cast<int64_t>(now.tv_sec) * 1000000000 + now.tv_nsec;
+}
+
 // The Android task of a window; "0" and "none" are not tasks
 static bool
 window_task_id(const struct window *window, uint32_t *taskID)
@@ -95,9 +106,24 @@ alien_surface_handle_configure(void *data, struct alien_surface *surface,
         else if (state[i] == ALIEN_SURFACE_STATE_COVER)
             cover = true;
     }
+    struct display *display = window->display;
+    bool was_shown = window->configured && !window->alien_hidden && !window->alien_cover;
     window->alien_hidden = hidden;
     window->alien_cover = cover;
     window->alien_serial = serial;
+
+    // The app on screen left it (minimized to the app switcher, covered by
+    // another app, the lock screen): as on a phone, Android shows its home,
+    // so the app's activities pause and stop and it loses focus. Its window
+    // stays with its last frame (a window the compositor hides or shows as
+    // a cover is not closed when Android's home comes up, multi-window.cpp).
+    // Shortly after, unless a window is shown in the meantime: switching to
+    // another Android app brings that one to the front instead.
+    if (was_shown && (hidden || cover)) {
+        display->alien_home_at = monotonic_ns() + ALIEN_HOME_DELAY_NS;
+    } else if (!hidden && !cover) {
+        display->alien_home_at = 0;
+    }
 
     // Shown by the compositor (app switcher, launcher) while Android draws
     // another task, or none: bring this one to the front. setFocusedTask()
@@ -107,7 +133,6 @@ alien_surface_handle_configure(void *data, struct alien_surface *surface,
         && window_task_id(window, &taskID))
         window->display->task_1_1->moveTaskToFront(taskID); // oneway
 
-    struct display *display = window->display;
     if (!display->width || !display->height) {
         // Calibration (the first window): the compositor's size for it is
         // the display's size
@@ -211,6 +236,25 @@ alien_close_ended_tasks(struct display *display)
     }
 }
 
+// Shows Android's home once due, if no window is shown by then
+static void
+alien_show_home_when_due(struct display *display)
+{
+    int64_t at = display->alien_home_at;
+    if (!at || monotonic_ns() < at || !display->task_1_1)
+        return;
+    display->alien_home_at = 0;
+    {
+        std::scoped_lock lock(display->windowsMutex);
+        for (auto &it : display->windows) {
+            struct window *window = it.second.get();
+            if (window->alien_surface && !window->alien_hidden && !window->alien_cover)
+                return;
+        }
+    }
+    display->task_1_1->showHome(); // oneway
+}
+
 static void *
 alien_raise_thread(void *data)
 {
@@ -218,8 +262,16 @@ alien_raise_thread(void *data)
     const prop_info *pi = nullptr;
     uint32_t serial = 0;
     const struct timespec timeout = {1, 0};
+    // Short enough for the pending home (alien_home_at)
+    const struct timespec tick = {0, 100 * 1000 * 1000};
+    int64_t ended_check_at = 0;
 
     while (display->alien_raise_running) {
+        alien_show_home_when_due(display);
+        if (monotonic_ns() >= ended_check_at) {
+            alien_close_ended_tasks(display); // about once a second
+            ended_check_at = monotonic_ns() + 1000 * 1000 * 1000;
+        }
         if (!pi) {
             pi = __system_property_find("waydroid.active_apps");
             if (!pi) {
@@ -232,10 +284,8 @@ alien_raise_thread(void *data)
             continue;
         }
         uint32_t new_serial;
-        if (!__system_property_wait(pi, serial, &new_serial, &timeout)) {
-            alien_close_ended_tasks(display); // about once a second
+        if (!__system_property_wait(pi, serial, &new_serial, &tick))
             continue;
-        }
         serial = new_serial;
 
         char package[PROP_VALUE_MAX];
@@ -263,6 +313,7 @@ alien_shell_start(struct display *display)
 {
     if (!display->alien_manager)
         return;
+    display->alien_home_at = 0;
     display->alien_raise_running = true;
     if (pthread_create(&display->alien_raise_thread, nullptr, alien_raise_thread, display) != 0) {
         ALOGE("Cannot start the alien window raise thread");

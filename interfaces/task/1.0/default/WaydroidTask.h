@@ -54,6 +54,7 @@ struct WaydroidTask : public ::vendor::waydroid::task::V1_1::IWaydroidTask {
                             int32_t right, int32_t bottom) override;
     Return<void> moveTaskToFront(uint32_t taskID) override;
     Return<bool> taskExists(uint32_t taskID) override;
+    Return<void> showHome() override;
   private:
     sp<IActivityTaskManager> activityTaskManager();
     sp<IActivityTaskManager> mActivityTaskManager;

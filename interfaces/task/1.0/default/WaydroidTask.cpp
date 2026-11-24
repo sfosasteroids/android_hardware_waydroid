@@ -100,6 +100,22 @@ Return<bool> WaydroidTask::taskExists(uint32_t taskID) {
     return right > left && bottom > top;
 }
 
+// WindowConfiguration.WINDOWING_MODE_UNDEFINED, ACTIVITY_TYPE_HOME
+static constexpr int32_t WINDOWING_MODE_UNDEFINED = 0;
+static constexpr int32_t ACTIVITY_TYPE_HOME = 2;
+
+Return<void> WaydroidTask::showHome() {
+    std::vector<int32_t> homeTasks;
+    sp<IActivityTaskManager> atm = activityTaskManager();
+    if (atm == nullptr
+            || !atm->getRootTaskInfo(WINDOWING_MODE_UNDEFINED, ACTIVITY_TYPE_HOME, &homeTasks).isOk()
+            || homeTasks.empty())
+        return Void();
+    // The home root task's top task: the launcher's
+    atm->setFocusedTask(homeTasks.back());
+    return Void();
+}
+
 Return<void> WaydroidTask::getAppName(const hidl_string& packageName, getAppName_cb _hidl_cb) {
     android::String16 AppName;
     if (mPlatform == nullptr) {

@@ -5,6 +5,7 @@
 #include <binder/IInterface.h>
 #include <binder/Status.h>
 #include <cstdint>
+#include <vector>
 #include <utils/StrongPointer.h>
 
 namespace android {
@@ -23,6 +24,8 @@ public:
   virtual ::android::binder::Status startActivityFromRecents(int32_t taskId, int32_t* _aidl_return) = 0;
   // resizeTask(int taskId, in Rect bounds, int resizeMode)
   virtual ::android::binder::Status resizeTask(int32_t taskId, int32_t left, int32_t top, int32_t right, int32_t bottom, int32_t resizeMode, bool* _aidl_return) = 0;
+  // getRootTaskInfo(int windowingMode, int activityType): its childTaskIds
+  virtual ::android::binder::Status getRootTaskInfo(int32_t windowingMode, int32_t activityType, ::std::vector<int32_t>* childTaskIds) = 0;
 };  // class IActivityTaskManager
 
 class IActivityTaskManagerDefault : public IActivityTaskManager {
@@ -34,6 +37,7 @@ public:
   ::android::binder::Status getTaskBounds(int32_t taskId, int32_t* left, int32_t* top, int32_t* right, int32_t* bottom) override;
   ::android::binder::Status startActivityFromRecents(int32_t taskId, int32_t* _aidl_return) override;
   ::android::binder::Status resizeTask(int32_t taskId, int32_t left, int32_t top, int32_t right, int32_t bottom, int32_t resizeMode, bool* _aidl_return) override;
+  ::android::binder::Status getRootTaskInfo(int32_t windowingMode, int32_t activityType, ::std::vector<int32_t>* childTaskIds) override;
 
 };
 
