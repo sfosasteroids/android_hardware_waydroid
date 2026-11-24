@@ -24,29 +24,19 @@
 using android::hardware::health::V2_0::DiskStats;
 using android::hardware::health::V2_0::StorageInfo;
 
+// The container sees the phone's /sys/class/power_supply (the battery, USB
+// and wireless chargers), which healthd's BatteryMonitor reads. Kernel
+// uevents do not reach the container's network namespace, so the state is
+// read periodically instead: every minute on a charger, every ten minutes
+// on battery (Android's defaults).
 void healthd_board_init(struct healthd_config* config) {
-  config->periodic_chores_interval_fast = -1;
-  config->periodic_chores_interval_slow = -1;
+  config->periodic_chores_interval_fast = 60;
+  config->periodic_chores_interval_slow = 600;
 }
 
-int healthd_board_battery_update(
-    struct android::BatteryProperties* battery_props) {
-  battery_props->chargerAcOnline = true;
-  battery_props->chargerUsbOnline = true;
-  battery_props->chargerWirelessOnline = false;
-  battery_props->maxChargingCurrent = 500000;
-  battery_props->maxChargingVoltage = 5000000;
-  battery_props->batteryStatus = android::BATTERY_STATUS_CHARGING;
-  battery_props->batteryHealth = android::BATTERY_HEALTH_GOOD;
-  battery_props->batteryPresent = true;
-  battery_props->batteryLevel = 85;
-  battery_props->batteryVoltage = 3600;
-  battery_props->batteryTemperature = 350;
-  battery_props->batteryCurrent = 400000;
-  battery_props->batteryCycleCount = 32;
-  battery_props->batteryFullCharge = 4000000;
-  battery_props->batteryChargeCounter = 1900000;
-  battery_props->batteryTechnology = "Li-ion";
+// The real state, as read from sysfs: Android knows when the phone is on
+// battery (Doze, App Standby, battery saver) and its real level.
+int healthd_board_battery_update(struct android::BatteryProperties*) {
   return 0;
 }
 
