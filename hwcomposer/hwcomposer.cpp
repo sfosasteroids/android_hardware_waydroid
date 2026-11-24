@@ -770,8 +770,14 @@ static int hwc_open(const struct hw_module_t* module, const char* name,
     // phone mode. persist.waydroid.multi_windows would also switch Android
     // to its PC mode (freeform tasks with window captions, every app
     // running), which a phone's compositor does not want.
-    if (alien_shell_enabled(pdev->display))
+    // waydroid.alien_windows tells the rest of Android and the host (app
+    // launches leave the status bar to the system bars' settings,
+    // SailfishKeyboard's SystemBars empties it) that every app is a window
+    // of the compositor's own.
+    if (alien_shell_enabled(pdev->display)) {
         pdev->multi_windows = true;
+        property_set("waydroid.alien_windows", "1");
+    }
     if (pdev->multi_windows && !pdev->display->subcompositor) {
         ALOGW("multi window mode requested but wl_subcompositor is not supported. Disabling it.");
         pdev->multi_windows = false;
