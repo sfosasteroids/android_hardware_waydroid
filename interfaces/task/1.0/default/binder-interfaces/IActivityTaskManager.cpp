@@ -27,6 +27,10 @@ IMPLEMENT_META_INTERFACE(ActivityTaskManager, "android.app.IActivityTaskManager"
   return ::android::binder::Status::fromStatusT(::android::UNKNOWN_TRANSACTION);
 }
 
+::android::binder::Status IActivityTaskManagerDefault::getTaskBounds(int32_t, int32_t*, int32_t*, int32_t*, int32_t*) {
+  return ::android::binder::Status::fromStatusT(::android::UNKNOWN_TRANSACTION);
+}
+
 ::android::binder::Status IActivityTaskManagerDefault::resizeTask(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, bool*) {
   return ::android::binder::Status::fromStatusT(::android::UNKNOWN_TRANSACTION);
 }
@@ -165,6 +169,48 @@ BpActivityTaskManager::BpActivityTaskManager(const ::android::sp<::android::IBin
   _aidl_ret_status = _aidl_reply.readInt32(_aidl_return);
   if (((_aidl_ret_status) != (::android::OK))) {
     goto _aidl_error;
+  }
+  _aidl_error:
+  _aidl_status.setFromStatusT(_aidl_ret_status);
+  return _aidl_status;
+}
+
+::android::binder::Status BpActivityTaskManager::getTaskBounds(int32_t taskId, int32_t* left, int32_t* top, int32_t* right, int32_t* bottom) {
+  ::android::Parcel _aidl_data;
+  ::android::Parcel _aidl_reply;
+  ::android::status_t _aidl_ret_status = ::android::OK;
+  ::android::binder::Status _aidl_status;
+  int32_t nonNull = 0;
+  *left = *top = *right = *bottom = 0;
+  _aidl_ret_status = _aidl_data.writeInterfaceToken(getInterfaceDescriptor());
+  if (((_aidl_ret_status) != (::android::OK))) {
+    goto _aidl_error;
+  }
+  _aidl_ret_status = _aidl_data.writeInt32(taskId);
+  if (((_aidl_ret_status) != (::android::OK))) {
+    goto _aidl_error;
+  }
+  _aidl_ret_status = remote()->transact(::android::IBinder::FIRST_CALL_TRANSACTION + 31 /* getTaskBounds */, _aidl_data, &_aidl_reply);
+  if (((_aidl_ret_status) != (::android::OK))) {
+    goto _aidl_error;
+  }
+  _aidl_ret_status = _aidl_status.readFromParcel(_aidl_reply);
+  if (((_aidl_ret_status) != (::android::OK))) {
+    goto _aidl_error;
+  }
+  if (!_aidl_status.isOk()) {
+    return _aidl_status;
+  }
+  // Rect: non-null marker, then Rect.writeToParcel's fields
+  _aidl_ret_status = _aidl_reply.readInt32(&nonNull);
+  if (((_aidl_ret_status) != (::android::OK)) || !nonNull) {
+    goto _aidl_error;
+  }
+  for (int32_t *v : {left, top, right, bottom}) {
+    _aidl_ret_status = _aidl_reply.readInt32(v);
+    if (((_aidl_ret_status) != (::android::OK))) {
+      goto _aidl_error;
+    }
   }
   _aidl_error:
   _aidl_status.setFromStatusT(_aidl_ret_status);
@@ -328,6 +374,35 @@ namespace app {
     _aidl_ret_status = _aidl_reply->writeInt32(_aidl_return);
     if (((_aidl_ret_status) != (::android::OK))) {
       break;
+    }
+  }
+  break;
+  case ::android::IBinder::FIRST_CALL_TRANSACTION + 31 /* getTaskBounds */:
+  {
+    int32_t in_taskId;
+    int32_t bounds[4];
+    if (!(_aidl_data.checkInterface(this))) {
+      _aidl_ret_status = ::android::BAD_TYPE;
+      break;
+    }
+    _aidl_ret_status = _aidl_data.readInt32(&in_taskId);
+    if (((_aidl_ret_status) != (::android::OK))) {
+      break;
+    }
+    ::android::binder::Status _aidl_status(getTaskBounds(in_taskId, &bounds[0], &bounds[1], &bounds[2], &bounds[3]));
+    _aidl_ret_status = _aidl_status.writeToParcel(_aidl_reply);
+    if (((_aidl_ret_status) != (::android::OK))) {
+      break;
+    }
+    if (!_aidl_status.isOk()) {
+      break;
+    }
+    _aidl_ret_status = _aidl_reply->writeInt32(1);
+    for (int32_t v : bounds) {
+      if (((_aidl_ret_status) != (::android::OK))) {
+        break;
+      }
+      _aidl_ret_status = _aidl_reply->writeInt32(v);
     }
   }
   break;

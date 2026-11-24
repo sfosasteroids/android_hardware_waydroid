@@ -35,4 +35,13 @@ interface IWaydroidTask extends @1.0::IWaydroidTask {
      * compositor showing the task's window again (app switcher).
      */
     oneway moveTaskToFront(uint32_t taskID);
+
+    /**
+     * Whether the task is in Android's window hierarchy. A task that ended
+     * (its last activity finished, removed, process gone with it) is not;
+     * one in the recent apps only is not either: starting the app makes a
+     * new task. For a compositor that keeps the windows of tasks Android
+     * does not draw.
+     */
+    taskExists(uint32_t taskID) generates (bool exists);
 };

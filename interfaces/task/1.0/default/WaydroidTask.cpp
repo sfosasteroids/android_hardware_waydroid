@@ -91,6 +91,15 @@ Return<void> WaydroidTask::moveTaskToFront(uint32_t taskID) {
     return Void();
 }
 
+Return<bool> WaydroidTask::taskExists(uint32_t taskID) {
+    int32_t left, top, right, bottom;
+    sp<IActivityTaskManager> atm = activityTaskManager();
+    // Without the window manager nothing can be said: keep the task
+    if (atm == nullptr || !atm->getTaskBounds(taskID, &left, &top, &right, &bottom).isOk())
+        return true;
+    return right > left && bottom > top;
+}
+
 Return<void> WaydroidTask::getAppName(const hidl_string& packageName, getAppName_cb _hidl_cb) {
     android::String16 AppName;
     if (mPlatform == nullptr) {

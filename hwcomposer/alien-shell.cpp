@@ -28,6 +28,7 @@
 #include "wayland-hwc.h"
 
 #include <algorithm>
+#include <vector>
 #include <cerrno>
 #include <cmath>
 #include <cstdint>
@@ -162,6 +163,8 @@ alien_shell_raise(struct window *window)
     wl_display_flush(window->display->display);
 }
 
+// Also checks about once a second for windows of ended tasks.
+//
 // waydroid.active_apps is set to an app's package whenever Android is asked
 // to show it ("waydroid app launch" and "app intent": the launchers,
 // notification actions); a set changes the property's serial even with the
@@ -170,6 +173,44 @@ alien_shell_raise(struct window *window)
 // also comes from elsewhere, so the app's window asks to be raised. The
 // window of a task that Android draws comes first; a hidden task's window
 // brings its task to the front once shown (configure).
+// The windows of tasks that Android does not draw stay (multi-window.cpp);
+// those whose task has ended go. Not with windowsMutex held across the
+// task HAL calls, which end in the window manager.
+static void
+alien_close_ended_tasks(struct display *display)
+{
+    if (!display->task_1_1)
+        return;
+
+    std::vector<std::pair<std::string, uint32_t>> backgrounded;
+    {
+        std::scoped_lock lock(display->windowsMutex);
+        for (auto &it : display->windows) {
+            uint32_t taskID;
+            if (it.second->alien_surface && it.second->alien_backgrounded
+                && window_task_id(it.second.get(), &taskID))
+                backgrounded.emplace_back(it.first, taskID);
+        }
+    }
+
+    std::vector<std::string> ended;
+    for (const auto &[key, taskID] : backgrounded) {
+        auto ret = display->task_1_1->taskExists(taskID);
+        if (ret.isOk() && !static_cast<bool>(ret))
+            ended.push_back(key);
+    }
+    if (ended.empty())
+        return;
+
+    std::scoped_lock lock(display->windowsMutex);
+    for (const auto &key : ended) {
+        auto it = display->windows.find(key);
+        // Still not drawn: not brought back in the meantime
+        if (it != display->windows.end() && it->second->alien_backgrounded)
+            display->windows.erase(key);
+    }
+}
+
 static void *
 alien_raise_thread(void *data)
 {
@@ -191,8 +232,10 @@ alien_raise_thread(void *data)
             continue;
         }
         uint32_t new_serial;
-        if (!__system_property_wait(pi, serial, &new_serial, &timeout))
+        if (!__system_property_wait(pi, serial, &new_serial, &timeout)) {
+            alien_close_ended_tasks(display); // about once a second
             continue;
+        }
         serial = new_serial;
 
         char package[PROP_VALUE_MAX];
