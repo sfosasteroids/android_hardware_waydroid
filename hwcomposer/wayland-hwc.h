@@ -204,6 +204,9 @@ struct window {
     // The task has no layers (phone mode: only the top task is drawn); the
     // window stays, with its last frame (multi-window.cpp)
     bool alien_backgrounded;
+    // Serial of the compositor's last configure: request_state() must name
+    // it to be raised (lipstick's focus stealing prevention)
+    uint32_t alien_serial;
 
     /* Used for the background color */
     bool dedicated_background_surface;
@@ -407,6 +410,10 @@ struct display {
     /* lipstick's alien_manager (alien-shell.h); clients by Android package,
      * changed only with windowsMutex held */
     struct alien_manager *alien_manager;
+    // Raises an app's window when Android is asked to show the app
+    // (alien-shell.cpp); stopped by alien_shell_unbind()
+    pthread_t alien_raise_thread;
+    std::atomic<bool> alien_raise_running;
     std::map<std::string, alien_client_ref> alien_clients;
 
     const hwc_procs_t *procs;

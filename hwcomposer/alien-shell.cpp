@@ -32,8 +32,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <mutex>
 
 #include <cutils/properties.h>
+#include <sys/system_properties.h>
 #include <log/log.h>
 #include <wayland-client.h>
 
@@ -92,6 +96,7 @@ alien_surface_handle_configure(void *data, struct alien_surface *surface,
     }
     window->alien_hidden = hidden;
     window->alien_cover = cover;
+    window->alien_serial = serial;
 
     // Shown by the compositor (app switcher, launcher) while Android draws
     // another task, or none: bring this one to the front. setFocusedTask()
@@ -145,9 +150,91 @@ alien_shell_bind(struct display *display, struct wl_registry *registry,
     ALOGI("Using the compositor's alien_manager for app windows");
 }
 
+// Asks the compositor to show the window (it is hidden or a cover); lipstick
+// raises it if the serial is that of its last configure.
+static void
+alien_shell_raise(struct window *window)
+{
+    struct wl_array states;
+    wl_array_init(&states);
+    alien_surface_request_state(window->alien_surface, &states, window->alien_serial);
+    wl_array_release(&states);
+    wl_display_flush(window->display->display);
+}
+
+// waydroid.active_apps is set to an app's package whenever Android is asked
+// to show it ("waydroid app launch" and "app intent": the launchers,
+// notification actions); a set changes the property's serial even with the
+// same value. The compositor raises a window itself when it knows it is the
+// app's (lipstick matches X-apkd-packageName launchers), but the request
+// also comes from elsewhere, so the app's window asks to be raised. The
+// window of a task that Android draws comes first; a hidden task's window
+// brings its task to the front once shown (configure).
+static void *
+alien_raise_thread(void *data)
+{
+    auto display = static_cast<struct display *>(data);
+    const prop_info *pi = nullptr;
+    uint32_t serial = 0;
+    const struct timespec timeout = {1, 0};
+
+    while (display->alien_raise_running) {
+        if (!pi) {
+            pi = __system_property_find("waydroid.active_apps");
+            if (!pi) {
+                nanosleep(&timeout, nullptr);
+                continue;
+            }
+            // Waiting for serial 0 returns the current one: the baseline
+            if (!__system_property_wait(pi, 0, &serial, &timeout))
+                pi = nullptr;
+            continue;
+        }
+        uint32_t new_serial;
+        if (!__system_property_wait(pi, serial, &new_serial, &timeout))
+            continue;
+        serial = new_serial;
+
+        char package[PROP_VALUE_MAX];
+        property_get("waydroid.active_apps", package, "none");
+        if (!strcmp(package, "none") || !strcmp(package, "Waydroid"))
+            continue;
+
+        std::scoped_lock lock(display->windowsMutex);
+        struct window *target = nullptr;
+        for (auto &it : display->windows) {
+            struct window *window = it.second.get();
+            if (!window->alien_surface || window->alien_package != package)
+                continue;
+            if (!target || (target->alien_backgrounded && !window->alien_backgrounded))
+                target = window;
+        }
+        if (target && (target->alien_hidden || target->alien_cover))
+            alien_shell_raise(target);
+    }
+    return nullptr;
+}
+
+void
+alien_shell_start(struct display *display)
+{
+    if (!display->alien_manager)
+        return;
+    display->alien_raise_running = true;
+    if (pthread_create(&display->alien_raise_thread, nullptr, alien_raise_thread, display) != 0) {
+        ALOGE("Cannot start the alien window raise thread");
+        display->alien_raise_running = false;
+    }
+}
+
 void
 alien_shell_unbind(struct display *display)
 {
+    if (display->alien_raise_running) {
+        display->alien_raise_running = false;
+        pthread_join(display->alien_raise_thread, nullptr);
+    }
+
     // Clients go with their last window (alien_shell_destroy_surface)
     if (display->alien_manager) {
         alien_manager_destroy(display->alien_manager);

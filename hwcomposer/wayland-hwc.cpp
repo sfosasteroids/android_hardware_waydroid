@@ -2170,6 +2170,7 @@ create_display(const char *gralloc)
     display->task = IWaydroidTask::getService();
     if (display->task)
         display->task_1_1 = ::vendor::waydroid::task::V1_1::IWaydroidTask::castFrom(display->task);
+    alien_shell_start(display);
     return display;
 }
 

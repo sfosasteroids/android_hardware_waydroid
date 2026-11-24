@@ -63,6 +63,10 @@ struct alien_client_ref {
 void alien_shell_bind(struct display *display, struct wl_registry *registry,
                       uint32_t id, uint32_t version);
 
+// Starts raising app windows on requests to show an app (after the
+// display's Wayland thread runs).
+void alien_shell_start(struct display *display);
+
 // Releases alien_manager on display teardown. Clients stay until their
 // last window is destroyed.
 void alien_shell_unbind(struct display *display);
