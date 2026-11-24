@@ -83,11 +83,18 @@ std::unique_ptr<buffer> create_shm_wl_buffer(display *display, const buffer_meta
     auto shm_format = ConvertHalFormatToShm(metadata.format);
     assert(shm_format >= 0);
 
+    if (size <= 0 || shm_format == static_cast<uint32_t>(-EINVAL)) {
+        ALOGE("No shared memory buffer for %ux%u, format %u", metadata.width, metadata.height,
+              metadata.format);
+        return nullptr;
+    }
+
     int fd = syscall(SYS_memfd_create, "buffer", MFD_ALLOW_SEALING);
     ftruncate(fd, size);
     buf->shm_data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (buf->shm_data == MAP_FAILED) {
         ALOGE("mmap failed");
+        buf->shm_data = nullptr;
         close(fd);
         return nullptr;
     }
@@ -256,11 +263,12 @@ bool get_mapper_metadata(display *display, buffer_handle_t handle, buffer_metada
 
 buffer_metadata get_buffer_metadata_generic(display *display, hwc_layer_1_t *layer, size_t pos) {
     uint32_t format, pixel_stride, width, height;
-    if (layer->compositionType != HWC_FRAMEBUFFER_TARGET && layer->handle) {
+    if (layer->handle) {
         buffer_metadata metadata;
         if (get_mapper_metadata(display, layer->handle, &metadata)) {
             // SurfaceFlinger's stride when its hint is for this buffer
-            const auto &hint = display->layer_handles_ext[pos];
+            const auto &hint = layer->compositionType == HWC_FRAMEBUFFER_TARGET
+                ? display->target_layer_handle_ext : display->layer_handles_ext[pos];
             if (hint.format == metadata.format && hint.width == metadata.width
                 && hint.height == metadata.height && hint.stride)
                 metadata.pixel_stride = hint.stride;
