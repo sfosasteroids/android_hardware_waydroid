@@ -33,6 +33,12 @@ class multi_window_mode : public waydroid_mode {
     // (empty without one); Android's navigation bar and keyboard go into
     // its window
     std::string top_app_key;
+    // Alien windows: tasks drawn over another app's task that are part of
+    // it (Android's own dialogs: the share sheet, "open with"), by task ID,
+    // and the task whose window they go into
+    std::map<std::string, std::string> overlay_tasks;
+    void find_overlay_tasks(waydroid_hwc_composer_device_1 *pdev, const hwc_layer_1 *layers,
+                            split_layer_names_helper &infos, size_t count, bool prepared);
     // Alien windows: the layers SurfaceFlinger composes into its client
     // target for the window of the app on top (composed_key) because the
     // compositor cannot show one of them (needs_composition); that target

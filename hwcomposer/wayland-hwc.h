@@ -428,6 +428,9 @@ struct display {
     // When to show Android's home (CLOCK_MONOTONIC ns, 0: not to): the
     // compositor minimized the app on screen (alien-shell.cpp)
     std::atomic<int64_t> alien_home_at;
+    // The window key of the app task Android drew on top in the last frame
+    // (multi-window.cpp)
+    std::string alien_last_top;
 
     const hwc_procs_t *procs;
     bool needHotplug;

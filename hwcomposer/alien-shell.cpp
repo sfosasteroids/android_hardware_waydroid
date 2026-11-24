@@ -439,3 +439,10 @@ alien_shell_minimize(struct window *window)
     wl_surface_commit(window->surface);
     wl_display_flush(window->display->display);
 }
+
+void
+alien_shell_show(struct window *window)
+{
+    if (window->alien_surface && (window->alien_hidden || window->alien_cover))
+        alien_shell_raise(window);
+}

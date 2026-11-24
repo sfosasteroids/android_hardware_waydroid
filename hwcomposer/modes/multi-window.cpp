@@ -37,6 +37,12 @@ window *multi_window_mode::get_window(waydroid_hwc_composer_device_1 *pdev, laye
         if (is_blacklisted(pdev, layer_info.aid, layer_info.component))
             return nullptr;
 
+        auto overlay = overlay_tasks.find(layer_info.tid);
+        if (overlay != overlay_tasks.end()) {
+            auto base = windows.find(overlay->second);
+            return base != windows.end() ? base->second.get() : nullptr;
+        }
+
         auto it = windows.find(layer_info.tid);
         if (it != windows.end()) {
             return it->second.get();
@@ -131,7 +137,7 @@ void multi_window_mode::choose_composed_layers(waydroid_hwc_composer_device_1 *p
     for (size_t i = 0; i < contents->numHwLayers; ++i) {
         const auto &info = infos[i];
         if (candidate(i) && info.type == LayerSplitType::TID
-            && !is_blacklisted(pdev, info.aid, info.component)) {
+            && !is_blacklisted(pdev, info.aid, info.component) && !overlay_tasks.count(info.tid)) {
             top_tid = info.tid;
             top_package = info.aid;
         }
@@ -147,7 +153,8 @@ void multi_window_mode::choose_composed_layers(waydroid_hwc_composer_device_1 *p
         const auto &info = infos[i];
         bool top = false;
         if (info.type == LayerSplitType::TID) {
-            top = info.tid == top_tid;
+            auto overlay = overlay_tasks.find(info.tid);
+            top = info.tid == top_tid || (overlay != overlay_tasks.end() && overlay->second == top_tid);
         } else if (info.type == LayerSplitType::RawName) {
             const auto slash = info.aid.find('/');
             if (slash != std::string::npos && slash > 0)
@@ -171,7 +178,40 @@ void multi_window_mode::choose_composed_layers(waydroid_hwc_composer_device_1 *p
     composed_package = top_package;
 }
 
+// Android draws only the top task in its phone mode, and the task below it
+// too when the top one is translucent. Android's own dialogs (package
+// "android": the share sheet, "open with") run in a task of their own over
+// the app that opened them; in the compositor they are part of that app's
+// window, over its content, as in App Support, not a window of their own
+// with nothing behind it.
+void multi_window_mode::find_overlay_tasks(waydroid_hwc_composer_device_1 *pdev, const hwc_layer_1 *layers,
+                                           split_layer_names_helper &infos, size_t count, bool prepared) {
+    overlay_tasks.clear();
+    if (!alien_shell_enabled(pdev->display))
+        return;
+    std::string base;
+    for (size_t i = 0; i < count; ++i) {
+        const auto &layer = layers[i];
+        const bool drawn = prepared
+            ? layer.compositionType == HWC_FRAMEBUFFER && !(layer.flags & HWC_SKIP_LAYER)
+              && !(layer.flags & HWC_IS_CURSOR_LAYER) && layer.handle
+            : is_drawn(layers, i);
+        const auto &info = infos[i];
+        if (!drawn || info.type != LayerSplitType::TID || is_blacklisted(pdev, info.aid, info.component))
+            continue;
+        if (info.aid != "android") {
+            if (base.empty())
+                base = info.tid;
+        } else if (!base.empty() && info.tid != base) {
+            overlay_tasks[info.tid] = base;
+        }
+    }
+}
+
 int multi_window_mode::setup_prepare(waydroid_hwc_composer_device_1 *pdev, hwc_display_contents_1_t *contents) {
+    split_layer_names_helper infos;
+    infos.setup(pdev, contents->hwLayers, contents->numHwLayers);
+    find_overlay_tasks(pdev, contents->hwLayers, infos, contents->numHwLayers, true);
     choose_composed_layers(pdev, contents);
     return 0;
 }
@@ -223,8 +263,23 @@ int multi_window_mode::cleanup_stale_windows(waydroid_hwc_composer_device_1* pde
             continue;
         if (is_blacklisted(pdev, layer_info.aid, layer_info.component))
             home_shown = true;
-        else
+        else if (!overlay_tasks.count(layer_info.tid))
             top_app_key = layer_info.key(); // the layers are bottom to top
+    }
+
+    // Android brought another app to the front by itself (a link or a
+    // share opened in it, Back returning to the app that opened it): its
+    // window, hidden or a cover, comes on screen as well. A window the user
+    // left (minimized) stays: its app remains on top until Android's home
+    // is shown for it (alien-shell.cpp).
+    if (alien_shell_enabled(pdev->display)) {
+        auto &last_top = pdev->display->alien_last_top;
+        if (!top_app_key.empty() && top_app_key != last_top) {
+            auto it = pdev->display->windows.find(top_app_key);
+            if (it != pdev->display->windows.end())
+                alien_shell_show(it->second.get());
+        }
+        last_top = top_app_key;
     }
 
     std::vector<struct window *> snapshots;

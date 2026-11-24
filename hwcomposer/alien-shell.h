@@ -88,3 +88,5 @@ void alien_shell_resize_task(struct window *window);
 
 void alien_shell_set_title(struct window *window, const char *title);
 void alien_shell_minimize(struct window *window);
+// Asks the compositor to show the window, when it is hidden or a cover
+void alien_shell_show(struct window *window);
