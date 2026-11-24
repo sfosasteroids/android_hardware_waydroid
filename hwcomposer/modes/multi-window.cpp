@@ -91,7 +91,6 @@ bool multi_window_mode::can_handle_layer(const hwc_layer_1& layer) {
 // covers also draw only a window's own surface, not its subsurfaces.
 static bool shown_by_compositor(uint32_t format) {
     switch (format) {
-    case 0: // not reported: an RGB layer without a buffer change
     case HAL_PIXEL_FORMAT_RGBA_8888:
     case HAL_PIXEL_FORMAT_RGBX_8888:
     case HAL_PIXEL_FORMAT_RGB_888:
@@ -159,7 +158,9 @@ void multi_window_mode::choose_composed_layers(waydroid_hwc_composer_device_1 *p
         if (!top)
             continue;
         in_top[i] = true;
-        if (!shown_by_compositor(pdev->display->layer_handles_ext[i].format))
+        const auto metadata = pdev->gralloc_handler.get_buffer_metadata(
+            pdev->display, &contents->hwLayers[i], i);
+        if (!shown_by_compositor(metadata.format))
             needed = true;
     }
     if (!needed)

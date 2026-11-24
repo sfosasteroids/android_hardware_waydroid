@@ -399,6 +399,10 @@ struct display {
     std::map<uint32_t, struct handleExt> layer_handles_ext;
     struct handleExt target_layer_handle_ext;
     std::unordered_map<buffer_handle_t, std::unique_ptr<buffer>> buffer_map;
+    // Each buffer's own description from the gralloc mapper, by handle, with
+    // the buffer's id to notice a handle reused for another buffer
+    // (gralloc_handler.cpp)
+    std::unordered_map<buffer_handle_t, std::pair<uint64_t, buffer_metadata>> mapper_metadata;
     std::array<uint8_t, 239> keysDown;
 
     std::unique_ptr<cursor_handler> cursor_handler;

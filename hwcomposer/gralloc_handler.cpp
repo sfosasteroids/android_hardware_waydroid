@@ -216,8 +216,57 @@ std::unique_ptr<buffer> create_android_wl_buffer(display *display, const buffer_
 }
 
 namespace {
+// A buffer's format, size and stride as its allocator describes it.
+// SurfaceFlinger's hints (setLayerHandleInfo) are sent for a layer's
+// position in the stack only when its geometry is written, and only if it
+// has a buffer then: a video layer made before its first frame gets none,
+// or the hint of the layer that was at its position before.
+bool get_mapper_metadata(display *display, buffer_handle_t handle, buffer_metadata *out) {
+    auto &mapper = android::GraphicBufferMapper::get();
+    uint64_t id = 0;
+    if (mapper.getBufferId(handle, &id) != android::OK)
+        return false;
+    auto &cache = display->mapper_metadata;
+    auto it = cache.find(handle);
+    if (it != cache.end() && it->second.first == id) {
+        *out = it->second.second;
+        return true;
+    }
+
+    uint64_t width = 0, height = 0;
+    android::ui::PixelFormat format;
+    if (mapper.getWidth(handle, &width) != android::OK
+        || mapper.getHeight(handle, &height) != android::OK
+        || mapper.getPixelFormatRequested(handle, &format) != android::OK)
+        return false;
+    uint32_t pixel_stride = static_cast<uint32_t>(width);
+    std::vector<android::ui::PlaneLayout> planes;
+    if (mapper.getPlaneLayouts(handle, &planes) == android::OK && !planes.empty()
+        && planes[0].sampleIncrementInBits >= 8)
+        pixel_stride = planes[0].strideInBytes / (planes[0].sampleIncrementInBits / 8);
+
+    if (cache.size() > 256)
+        cache.clear();
+    buffer_metadata metadata = {static_cast<uint32_t>(height), static_cast<uint32_t>(width),
+                                pixel_stride, static_cast<uint32_t>(format)};
+    cache[handle] = {id, metadata};
+    *out = metadata;
+    return true;
+}
+
 buffer_metadata get_buffer_metadata_generic(display *display, hwc_layer_1_t *layer, size_t pos) {
     uint32_t format, pixel_stride, width, height;
+    if (layer->compositionType != HWC_FRAMEBUFFER_TARGET && layer->handle) {
+        buffer_metadata metadata;
+        if (get_mapper_metadata(display, layer->handle, &metadata)) {
+            // SurfaceFlinger's stride when its hint is for this buffer
+            const auto &hint = display->layer_handles_ext[pos];
+            if (hint.format == metadata.format && hint.width == metadata.width
+                && hint.height == metadata.height && hint.stride)
+                metadata.pixel_stride = hint.stride;
+            return metadata;
+        }
+    }
     if (layer->compositionType == HWC_FRAMEBUFFER_TARGET) {
         format = display->target_layer_handle_ext.format;
         pixel_stride = display->target_layer_handle_ext.stride;
